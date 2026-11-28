@@ -256,6 +256,7 @@ app.MapControllers();
 app.MapHub<Stp.Api.Hubs.TeamHub>("/hubs/team");
 app.MapHub<Stp.Api.Hubs.GamePresenceHub>("/hubs/game-presence");
 app.MapHub<Stp.Api.Hubs.CaroHub>("/hubs/carohub");
+app.MapHub<Stp.Api.Hubs.LudoHub>("/hubs/ludo");
 
 // Trạng thái migration dùng cho health: migrate hỏng thì báo degraded nhưng
 // service vẫn chạy (log lỗi chi tiết, không crash).

@@ -1,9 +1,14 @@
 namespace Stp.Core.Games.Snake;
 
 /// <summary>
-/// Hướng di chuyển của rắn trong không gian 2D.
+/// Toạ độ 1 ô trên lưới sân chơi.
 /// </summary>
-public enum SnakeDirection
+public readonly record struct Point(int X, int Y);
+
+/// <summary>
+/// Hướng di chuyển của rắn / đàn gà con.
+/// </summary>
+public enum Direction
 {
     Up,
     Down,
@@ -12,13 +17,58 @@ public enum SnakeDirection
 }
 
 /// <summary>
-/// Toạ độ 1 ô trên lưới 20x20.
+/// Trạng thái vòng đời của ván chơi.
 /// </summary>
-public readonly record struct GridPoint(int X, int Y);
+public enum GameStatus
+{
+    Ready,
+    Running,
+    Paused,
+    GameOver,
+    Won
+}
 
 /// <summary>
-/// Trạng thái chụp của ván game Snake phục vụ hiển thị UI.
+/// Kết quả sau mỗi bước nhảy thời gian (Tick).
 /// </summary>
+public sealed record TickResult(
+    bool Ate,
+    bool GameOver,
+    string? Reason,
+    int Score
+);
+
+/// <summary>
+/// Trạng thái bất biến của ván game phục vụ giao diện và API.
+/// </summary>
+public sealed record SnakeState(
+    IReadOnlyList<Point> Body,
+    Point Food,
+    Direction Direction,
+    int Score,
+    int FoodEaten,
+    int StepMs,
+    GameStatus Status,
+    string? Reason = null
+);
+
+// ==========================================
+// TƯƠNG THÍCH NGƯỢC VỚI CODE CŨ (NẾU CÓ)
+// ==========================================
+public readonly record struct GridPoint(int X, int Y)
+{
+    public static implicit operator Point(GridPoint p) => new(p.X, p.Y);
+    public static implicit operator GridPoint(Point p) => new(p.X, p.Y);
+}
+
+public enum SnakeDirection
+{
+    Up = Direction.Up,
+    Down = Direction.Down,
+    Left = Direction.Left,
+    Right = Direction.Right
+}
+
 public sealed record SnakeSnapshot(
     IReadOnlyList<GridPoint> Body,
     GridPoint Food,

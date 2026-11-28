@@ -1,214 +1,251 @@
 namespace Stp.Core.Games.Snake;
 
 /// <summary>
-/// Engine quản lý toàn bộ logic tính toán của game Rắn săn mồi (Snake).
-/// Độc lập hoàn toàn với UI, hỗ trợ kiểm thử Unit Test.
+/// Engine quản lý toàn bộ logic tính toán của game Rắn / Đàn Gà Con ("Sân Sau Cơ Quan").
+/// Logic thuần C#, độc lập UI/JS/DateTime, nhận IRandom tiêm vào phục vụ test lặp lại (deterministic).
 /// </summary>
 public sealed class SnakeEngine
 {
-    public const int GridSize = 20; // Lưới 20x20
-    public const int InitialSpeedMs = 150;
-    public const int MinSpeedMs = 70;
-    public const int SpeedStepMs = 10;
+    public const int DefaultWidth = 20;
+    public const int DefaultHeight = 20;
+    public const int InitialStepMs = 150;
+    public const int MinStepMs = 70;
+    public const int StepReductionMs = 10;
     public const int PointsPerFood = 10;
 
-    private readonly List<GridPoint> _body = new();
-    private readonly Queue<SnakeDirection> _inputQueue = new(2);
-    private readonly Random _random;
+    private readonly List<Point> _body = new();
+    private readonly Queue<Direction> _inputQueue = new(2);
+    private readonly IRandom _rng;
 
-    public SnakeDirection CurrentDirection { get; private set; } = SnakeDirection.Right;
-    public GridPoint Food { get; private set; }
-    public int Score { get; private set; }
-    public int HighScore { get; set; }
-    public int SpeedMs { get; private set; } = InitialSpeedMs;
-    public int FoodEatenCount { get; private set; }
-    public bool IsGameOver { get; private set; }
-    public bool IsRunning { get; private set; }
-    public bool IsPaused { get; private set; }
-    public bool PassThroughWalls { get; set; } = false;
-    public int CurrentCropIndex { get; private set; } = 0; // 0=Carrot, 1=Strawberry, 2=Corn, 3=Pumpkin
+    private Direction _currentDirection = Direction.Right;
+    private Point _food;
+    private int _score;
+    private int _foodEaten;
+    private int _stepMs = InitialStepMs;
+    private GameStatus _status = GameStatus.Ready;
+    private string? _reason;
 
-    public IReadOnlyList<GridPoint> Body => _body.AsReadOnly();
-    public GridPoint Head => _body.Count > 0 ? _body[0] : new GridPoint(0, 0);
+    public int Width { get; }
+    public int Height { get; }
+    public bool Wrap { get; set; }
 
-    public SnakeEngine(Random? random = null)
+    public Direction CurrentDirection => _currentDirection;
+    public Point Food => _food;
+    public int Score => _score;
+    public int FoodEaten => _foodEaten;
+    public int StepMs => _stepMs;
+    public GameStatus Status => _status;
+    public string? Reason => _reason;
+    public IReadOnlyList<Point> Body => _body.AsReadOnly();
+    public Point Head => _body.Count > 0 ? _body[0] : new Point(0, 0);
+
+    public SnakeEngine(int width = DefaultWidth, int height = DefaultHeight, bool wrap = false, IRandom? rng = null)
     {
-        _random = random ?? Random.Shared;
+        Width = width > 3 ? width : DefaultWidth;
+        Height = height > 3 ? height : DefaultHeight;
+        Wrap = wrap;
+        _rng = rng ?? new SystemRandom();
+
         Reset();
     }
 
     /// <summary>
-    /// Khởi động lại trạng thái ban đầu của game.
+    /// Khởi tạo hoặc đặt lại trạng thái ban đầu của bàn chơi.
+    /// Rắn ban đầu dài 3 ô nằm ngang giữa sân, hướng Right.
     /// </summary>
     public void Reset()
     {
         _body.Clear();
         _inputQueue.Clear();
 
-        // Rắn khởi đầu ở giữa lưới với độ dài 3 ô, hướng sang phải
-        _body.Add(new GridPoint(10, 10)); // Đầu
-        _body.Add(new GridPoint(9, 10));  // Thân
-        _body.Add(new GridPoint(8, 10));  // Đuôi
+        int midX = Width / 2;
+        int midY = Height / 2;
 
-        CurrentDirection = SnakeDirection.Right;
-        Score = 0;
-        FoodEatenCount = 0;
-        SpeedMs = InitialSpeedMs;
-        IsGameOver = false;
-        IsRunning = false;
-        IsPaused = false;
+        // Rắn dài 3 ô nằm ngang giữa sân, hướng sang phải: đầu -> thân -> đuôi
+        _body.Add(new Point(midX, midY));       // Đầu
+        _body.Add(new Point(midX - 1, midY));   // Thân
+        _body.Add(new Point(midX - 2, midY));   // Đuôi
+
+        _currentDirection = Direction.Right;
+        _score = 0;
+        _foodEaten = 0;
+        _stepMs = InitialStepMs;
+        _status = GameStatus.Ready;
+        _reason = null;
 
         SpawnFood();
     }
 
+    /// <summary>
+    /// Bắt đầu hoặc tiếp tục ván đấu từ trạng thái Ready / GameOver / Won.
+    /// </summary>
     public void Start()
     {
-        if (IsGameOver) Reset();
-        IsRunning = true;
-        IsPaused = false;
-    }
-
-    public void Pause()
-    {
-        if (IsRunning && !IsGameOver)
+        if (_status == GameStatus.GameOver || _status == GameStatus.Won)
         {
-            IsPaused = true;
+            Reset();
         }
-    }
-
-    public void Resume()
-    {
-        if (IsRunning && !IsGameOver)
-        {
-            IsPaused = false;
-        }
-    }
-
-    public void TogglePause()
-    {
-        if (!IsRunning || IsGameOver) return;
-        IsPaused = !IsPaused;
+        _status = GameStatus.Running;
     }
 
     /// <summary>
-    /// Hàng đợi lệnh điều hướng (tối đa 2 lệnh) chống nuốt phím khi bấm nhanh,
-    /// đồng thời chặn hành vi quay đầu 180 độ gây tự sát tức thì.
+    /// Tạm dừng ván game đang chạy.
     /// </summary>
-    public bool ChangeDirection(SnakeDirection newDir)
+    public void Pause()
     {
-        if (IsGameOver) return false;
+        if (_status == GameStatus.Running)
+        {
+            _status = GameStatus.Paused;
+        }
+    }
 
-        // Xác định hướng tham chiếu để chống quay đầu 180 độ
-        var lastDirection = _inputQueue.Count > 0 ? _inputQueue.Last() : CurrentDirection;
-        if (IsOpposite(lastDirection, newDir))
+    /// <summary>
+    /// Tiếp tục ván game đang tạm dừng.
+    /// </summary>
+    public void Resume()
+    {
+        if (_status == GameStatus.Paused)
+        {
+            _status = GameStatus.Running;
+        }
+    }
+
+    /// <summary>
+    /// Đưa lệnh điều hướng vào hàng đợi (tối đa 2 lệnh).
+    /// Bỏ lệnh nếu: hàng đợi đầy (>= 2), trùng hướng cuối trong hàng đợi, hoặc ngược 180 độ.
+    /// </summary>
+    public bool Enqueue(Direction d)
+    {
+        if (_status == GameStatus.GameOver || _status == GameStatus.Won)
         {
             return false;
         }
 
-        // Tối đa 2 lệnh chờ xử lý
-        if (_inputQueue.Count < 2)
+        if (_inputQueue.Count >= 2)
         {
-            _inputQueue.Enqueue(newDir);
-            return true;
+            return false;
         }
 
-        return false;
+        var lastDirection = _inputQueue.Count > 0 ? _inputQueue.Last() : _currentDirection;
+
+        // Bỏ lệnh nếu trùng hướng cuối
+        if (d == lastDirection)
+        {
+            return false;
+        }
+
+        // Bỏ lệnh nếu ngược 180 độ so với hướng cuối
+        if (IsOpposite(d, lastDirection))
+        {
+            return false;
+        }
+
+        _inputQueue.Enqueue(d);
+        return true;
     }
 
     /// <summary>
-    /// Bước nhảy thời gian (Tick): di chuyển rắn 1 ô, xử lý ăn mồi, va chạm tường và tự đâm thân.
+    /// Bước nhảy thời gian (Tick): lấy 1 lệnh từ hàng đợi, di chuyển 1 ô,
+    /// kiểm tra va chạm tường (hoặc xuyên tường), va chạm thân, ăn mồi.
     /// </summary>
-    public bool Tick()
+    public TickResult Tick()
     {
-        if (!IsRunning || IsPaused || IsGameOver) return false;
-
-        // Lấy lệnh tiếp theo trong hàng đợi nếu có
-        if (_inputQueue.TryDequeue(out var nextDir))
+        if (_status != GameStatus.Running)
         {
-            CurrentDirection = nextDir;
+            return new TickResult(false, _status == GameStatus.GameOver, null, _score);
         }
 
-        var head = Head;
-        var nextX = head.X;
-        var nextY = head.Y;
-
-        switch (CurrentDirection)
+        if (_inputQueue.TryDequeue(out var nextDir))
         {
-            case SnakeDirection.Up: nextY--; break;
-            case SnakeDirection.Down: nextY++; break;
-            case SnakeDirection.Left: nextX--; break;
-            case SnakeDirection.Right: nextX++; break;
+            _currentDirection = nextDir;
+        }
+
+        var head = _body[0];
+        int nextX = head.X;
+        int nextY = head.Y;
+
+        switch (_currentDirection)
+        {
+            case Direction.Up: nextY--; break;
+            case Direction.Down: nextY++; break;
+            case Direction.Left: nextX--; break;
+            case Direction.Right: nextX++; break;
         }
 
         // 1. Kiểm tra va chạm biên tường
-        if (nextX < 0 || nextX >= GridSize || nextY < 0 || nextY >= GridSize)
+        if (nextX < 0 || nextX >= Width || nextY < 0 || nextY >= Height)
         {
-            if (PassThroughWalls)
+            if (Wrap)
             {
-                // Chế độ Xuyên tường: tự động vòng sang phía đối diện
-                nextX = (nextX + GridSize) % GridSize;
-                nextY = (nextY + GridSize) % GridSize;
+                nextX = (nextX % Width + Width) % Width;
+                nextY = (nextY % Height + Height) % Height;
             }
             else
             {
-                TriggerGameOver();
-                return false;
+                _status = GameStatus.GameOver;
+                _reason = "Tường";
+                return new TickResult(false, true, "Tường", _score);
             }
         }
 
-        var nextPoint = new GridPoint(nextX, nextY);
-        bool isEating = nextPoint == Food;
+        var nextPoint = new Point(nextX, nextY);
+        bool ate = (nextPoint == _food);
 
-        // 2. Kiểm tra va chạm thân rắn
-        // Nếu không ăn mồi thì đuôi sẽ thụt lại 1 ô (không tính va chạm với đuôi hiện tại)
-        var bodyToCheck = isEating ? _body : _body.Take(_body.Count - 1);
-        if (bodyToCheck.Contains(nextPoint))
+        // 2. Kiểm tra va chạm thân:
+        // Ô đuôi cũ được coi là TRỐNG khi tính va chạm trong bước đó trừ khi bước đó ăn mồi
+        int bodyCollisionLimit = ate ? _body.Count : _body.Count - 1;
+        for (int i = 0; i < bodyCollisionLimit; i++)
         {
-            TriggerGameOver();
-            return false;
+            if (_body[i] == nextPoint)
+            {
+                _status = GameStatus.GameOver;
+                _reason = "Thân";
+                return new TickResult(false, true, "Thân", _score);
+            }
         }
 
-        // 3. Tiến hành di chuyển đầu rắn
+        // 3. Tiến hành di chuyển rắn
         _body.Insert(0, nextPoint);
 
-        if (isEating)
+        if (ate)
         {
-            Score += PointsPerFood;
-            if (Score > HighScore)
+            _score += PointsPerFood;
+            _foodEaten++;
+
+            // Tốc độ: bước đầu 150ms, mỗi 5 mồi giảm 10ms, tối thiểu 70ms
+            _stepMs = Math.Max(MinStepMs, InitialStepMs - 10 * (_foodEaten / 5));
+
+            bool spawned = SpawnFood();
+            if (!spawned)
             {
-                HighScore = Score;
+                _status = GameStatus.Won;
+                _reason = "Đầy sân";
+                return new TickResult(true, false, "Đầy sân", _score);
             }
 
-            FoodEatenCount++;
-            CurrentCropIndex = (CurrentCropIndex + 1) % 4;
-            // Tốc độ: cứ ăn 5 mồi giảm 10ms, tối thiểu 70ms
-            int speedReductions = FoodEatenCount / 5;
-            SpeedMs = Math.Max(MinSpeedMs, InitialSpeedMs - (speedReductions * SpeedStepMs));
-
-            SpawnFood();
+            return new TickResult(true, false, null, _score);
         }
         else
         {
             // Bỏ đuôi cũ
             _body.RemoveAt(_body.Count - 1);
+            return new TickResult(false, false, null, _score);
         }
-
-        return true;
     }
 
     /// <summary>
-    /// Sinh mồi ngẫu nhiên tại ô trống trên bàn cờ.
+    /// Sinh mồi ngẫu nhiên trong danh sách các ô trống (không trùng thân).
     /// </summary>
-    public void SpawnFood()
+    public bool SpawnFood()
     {
-        var occupied = new HashSet<GridPoint>(_body);
-        var freeCells = new List<GridPoint>(GridSize * GridSize);
+        var occupied = new HashSet<Point>(_body);
+        var freeCells = new List<Point>(Width * Height);
 
-        for (int x = 0; x < GridSize; x++)
+        for (int x = 0; x < Width; x++)
         {
-            for (int y = 0; y < GridSize; y++)
+            for (int y = 0; y < Height; y++)
             {
-                var pt = new GridPoint(x, y);
+                var pt = new Point(x, y);
                 if (!occupied.Contains(pt))
                 {
                     freeCells.Add(pt);
@@ -218,61 +255,29 @@ public sealed class SnakeEngine
 
         if (freeCells.Count == 0)
         {
-            // Đã lắp đầy toàn bộ bàn cờ (thắng tuyệt đối)
-            IsGameOver = true;
-            IsRunning = false;
-            return;
+            return false;
         }
 
-        Food = freeCells[_random.Next(freeCells.Count)];
+        _food = freeCells[_rng.Next(freeCells.Count)];
+        return true;
     }
 
-    private void TriggerGameOver()
-    {
-        IsGameOver = true;
-        IsRunning = false;
-        IsPaused = false;
-    }
-
-    private static bool IsOpposite(SnakeDirection d1, SnakeDirection d2)
-    {
-        return (d1 == SnakeDirection.Up && d2 == SnakeDirection.Down) ||
-               (d1 == SnakeDirection.Down && d2 == SnakeDirection.Up) ||
-               (d1 == SnakeDirection.Left && d2 == SnakeDirection.Right) ||
-               (d1 == SnakeDirection.Right && d2 == SnakeDirection.Left);
-    }
-
-    public SnakeSnapshot GetSnapshot() => new(
-        _body.ToList(),
-        Food,
-        Score,
-        HighScore,
-        SpeedMs,
-        FoodEatenCount,
-        IsGameOver,
-        IsRunning,
-        IsPaused,
-        PassThroughWalls,
-        CurrentDirection
+    public SnakeState GetState() => new(
+        _body.AsReadOnly(),
+        _food,
+        _currentDirection,
+        _score,
+        _foodEaten,
+        _stepMs,
+        _status,
+        _reason
     );
 
-    public object ToDto()
+    private static bool IsOpposite(Direction d1, Direction d2)
     {
-        return new
-        {
-            head = new { x = Head.X, y = Head.Y },
-            body = _body.Select(pt => new { x = pt.X, y = pt.Y }).ToArray(),
-            food = new { x = Food.X, y = Food.Y },
-            cropType = CurrentCropIndex, // 0=Carrot, 1=Strawberry, 2=Corn, 3=Pumpkin
-            score = Score,
-            highScore = HighScore,
-            speedMs = SpeedMs,
-            foodEaten = FoodEatenCount,
-            isGameOver = IsGameOver,
-            isRunning = IsRunning,
-            isPaused = IsPaused,
-            passThroughWalls = PassThroughWalls,
-            direction = CurrentDirection.ToString().ToLowerInvariant()
-        };
+        return (d1 == Direction.Up && d2 == Direction.Down) ||
+               (d1 == Direction.Down && d2 == Direction.Up) ||
+               (d1 == Direction.Left && d2 == Direction.Right) ||
+               (d1 == Direction.Right && d2 == Direction.Left);
     }
 }

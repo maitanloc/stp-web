@@ -88,54 +88,7 @@ public sealed class SummaryToolController : ControllerBase
                 file.FileName,
                 cancellationToken);
 
-            var actor = await TeamAudit.ActorFromAsync(HttpContext);
-            var identity = await StpTeamIdentity.FromAsync(HttpContext);
-            var isAdmin = identity?.Role == AccountRules.RoleAdmin;
-
-            var existingActive = _summary.GetActiveSession();
-            var shouldMakeActive = false;
-
-            if (makeActive == true)
-            {
-                // Chỉ cho phép đặt làm active nếu chưa có file live, hoặc người này là uploader file cũ hoặc là admin
-                if (existingActive is null
-                    || isAdmin
-                    || string.Equals(existingActive.UploadedBy, actor, StringComparison.OrdinalIgnoreCase))
-                {
-                    shouldMakeActive = true;
-                }
-            }
-            else if (makeActive == null)
-            {
-                // Mặc định: nếu chưa có file active nào thì đặt làm active
-                // Nếu ĐÃ CÓ file active của người khác thì KHÔNG tự ý đè làm mất file live của họ!
-                if (existingActive is null)
-                {
-                    shouldMakeActive = true;
-                }
-            }
-
-            if (shouldMakeActive)
-            {
-                _summary.SetActiveSession(session.SessionId, actor);
-
-                _notifications.NotifyAllExcept(
-                    actor,
-                    "system",
-                    "Phiên làm việc chung mới",
-                    $"{actor} vừa tải lên file làm việc chung: {file.FileName} ({session.Rows.Count:N0} hồ sơ)",
-                    "/trich-yeu");
-
-                _ = _hubContext.Clients.All.SendAsync("teamSessionChanged", new
-                {
-                    sessionId = session.SessionId,
-                    fileName = session.FileName,
-                    uploadedBy = actor,
-                    uploadedAt = DateTimeOffset.UtcNow,
-                    rowCount = session.Rows.Count,
-                    editCount = 0
-                });
-            }
+            await TryActivateSessionAsync(session, makeActive);
 
             return Ok(ToResponse(session));
         }
@@ -150,6 +103,195 @@ public sealed class SummaryToolController : ControllerBase
                 Status = StatusCodes.Status400BadRequest
             });
         }
+    }
+
+    /// <summary>Tạo mới bảng Thôi quốc tịch Việt Nam (gen N dòng chuẩn Mục lục văn bản) và mở thành phiên làm việc.</summary>
+    [HttpPost("generate-renunciation")]
+    public async Task<ActionResult<SummaryInspectResponse>> GenerateRenunciation(
+        [FromBody] SummaryGenerateRenunciationRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var options = new SummaryGenerateRenunciationOptions(
+                RowCount: request.RowCount,
+                Year: request.Year,
+                DefaultDate: request.DefaultDate,
+                DossierNumber: request.DossierNumber,
+                Prefix: request.Prefix,
+                Honorific: request.Honorific,
+                Author: request.Author,
+                DefaultItems: request.DefaultItems,
+                SeedNames: request.SeedNames,
+                IncludeSampleData: request.IncludeSampleData);
+
+            var session = await _summary
+                .CreateRenunciationSessionAsync(options, cancellationToken)
+                .ConfigureAwait(false);
+
+            await TryActivateSessionAsync(session, request.MakeActive);
+
+            return Ok(ToResponse(session));
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IOException)
+        {
+            return InvalidProblem(ex.Message);
+        }
+    }
+
+    /// <summary>Tải trực tiếp Google Sheet từ link chia sẻ (.xlsx) và mở thành phiên bổ sung trích yếu.</summary>
+    [HttpPost("import-google-sheet")]
+    public async Task<ActionResult<SummaryInspectResponse>> ImportGoogleSheet(
+        [FromBody] SummaryImportGoogleSheetRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Url))
+        {
+            return InvalidProblem("Vui lòng dán đường dẫn Google Sheet.");
+        }
+
+        var idMatch = System.Text.RegularExpressions.Regex.Match(
+            request.Url.Trim(),
+            @"docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]+)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        if (!idMatch.Success)
+        {
+            return InvalidProblem("Link Google Sheet không hợp lệ. Ví dụ đúng: https://docs.google.com/spreadsheets/d/...");
+        }
+
+        var spreadsheetId = idMatch.Groups[1].Value;
+        var gidMatch = System.Text.RegularExpressions.Regex.Match(
+            request.Url,
+            @"[?&#]gid=(\d+)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        var exportUrl = gidMatch.Success && string.IsNullOrWhiteSpace(request.SheetName)
+            ? $"https://docs.google.com/spreadsheets/d/{spreadsheetId}/export?format=xlsx&gid={gidMatch.Groups[1].Value}"
+            : $"https://docs.google.com/spreadsheets/d/{spreadsheetId}/export?format=xlsx";
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(45);
+            using var response = await client.GetAsync(exportUrl, cancellationToken).ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return InvalidProblem(
+                    $"Không tải được Google Sheet (HTTP {(int)response.StatusCode}). Hãy đảm bảo file đã bật quyền 'Bất kỳ ai có đường liên kết đều có thể xem'.");
+            }
+
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (contentType.Contains("text/html", StringComparison.OrdinalIgnoreCase))
+            {
+                return InvalidProblem(
+                    "Google Sheet đang yêu cầu đăng nhập. Vui lòng bật Chia sẻ -> 'Bất kỳ ai có đường liên kết -> Người xem' rồi thử lại.");
+            }
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            if (bytes.Length == 0)
+            {
+                return InvalidProblem("File tải về từ Google Sheet bị rỗng.");
+            }
+
+            Stream finalStream = new MemoryStream(bytes);
+            if (!string.IsNullOrWhiteSpace(request.SheetName))
+            {
+                var targetSheet = request.SheetName.Trim();
+                using var wb = new ClosedXML.Excel.XLWorkbook(finalStream);
+                var matched = wb.Worksheets.FirstOrDefault(s =>
+                    string.Equals(s.Name.Trim(), targetSheet, StringComparison.OrdinalIgnoreCase));
+
+                if (matched is null)
+                {
+                    return InvalidProblem(
+                        $"Không tìm thấy sheet '{targetSheet}' trong Google Sheet (các sheet hiện có: {string.Join(", ", wb.Worksheets.Select(s => s.Name))}).");
+                }
+
+                // Giữ lại duy nhất sheet người dùng chỉ định để parser đọc đúng sheet đó
+                foreach (var ws in wb.Worksheets.Where(s => !ReferenceEquals(s, matched)).ToList())
+                {
+                    ws.Delete();
+                }
+
+                var filteredMs = new MemoryStream();
+                wb.SaveAs(filteredMs);
+                filteredMs.Position = 0;
+                finalStream.Dispose();
+                finalStream = filteredMs;
+            }
+
+            await using (finalStream)
+            {
+                var fileName = string.IsNullOrWhiteSpace(request.SheetName)
+                    ? $"GoogleSheet_{spreadsheetId[..Math.Min(8, spreadsheetId.Length)]}.xlsx"
+                    : $"GoogleSheet_{request.SheetName.Trim()}.xlsx";
+
+                var session = await _summary
+                    .CreateSessionAsync(finalStream, fileName, cancellationToken)
+                    .ConfigureAwait(false);
+
+                await TryActivateSessionAsync(session, request.MakeActive);
+                return Ok(ToResponse(session));
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return InvalidProblem($"Lỗi kết nối Google Sheets: {ex.Message}");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
+        {
+            return InvalidProblem(ex.Message);
+        }
+    }
+
+    private async Task TryActivateSessionAsync(SummaryWorkbook session, bool? makeActive)
+    {
+        var actor = await TeamAudit.ActorFromAsync(HttpContext);
+        var identity = await StpTeamIdentity.FromAsync(HttpContext);
+        var isAdmin = identity?.Role == AccountRules.RoleAdmin;
+
+        var existingActive = _summary.GetActiveSession();
+        var shouldMakeActive = false;
+
+        if (makeActive == true)
+        {
+            if (existingActive is null
+                || isAdmin
+                || string.Equals(existingActive.UploadedBy, actor, StringComparison.OrdinalIgnoreCase))
+            {
+                shouldMakeActive = true;
+            }
+        }
+        else if (makeActive == null && existingActive is null)
+        {
+            shouldMakeActive = true;
+        }
+
+        if (!shouldMakeActive)
+        {
+            return;
+        }
+
+        _summary.SetActiveSession(session.SessionId, actor);
+
+        _notifications.NotifyAllExcept(
+            actor,
+            "system",
+            "Phiên làm việc chung mới",
+            $"{actor} vừa mở file làm việc chung: {session.FileName} ({session.Rows.Count:N0} hồ sơ)",
+            "/trich-yeu");
+
+        _ = _hubContext.Clients.All.SendAsync("teamSessionChanged", new
+        {
+            sessionId = session.SessionId,
+            fileName = session.FileName,
+            uploadedBy = actor,
+            uploadedAt = DateTimeOffset.UtcNow,
+            rowCount = session.Rows.Count,
+            editCount = 0
+        });
     }
 
     /// <summary>Lấy thông tin phiên làm việc chung đang hoạt động của cả phòng.</summary>
@@ -1001,7 +1143,8 @@ public sealed class SummaryToolController : ControllerBase
             change.SummaryText,
             change.SheetNumber,
             change.DocumentNumber,
-            change.NumberLabel);
+            change.NumberLabel,
+            change.DocumentDate);
 
     private static bool TryCreateScope(
         SummaryScopeRequest? request,
@@ -2269,7 +2412,10 @@ JSON:
             row.OriginalNumberLabel,
             row.NumberLabelChanged,
             row.SheetName,
-            row.SourceRowNumber);
+            row.SourceRowNumber,
+            row.DocumentDate,
+            row.OriginalDocumentDate,
+            row.DocumentDateChanged);
 
     private static SummaryRowResponse ToResponse(SummaryRow row) =>
         new(
@@ -2290,5 +2436,7 @@ JSON:
             row.NormalizedSummary,
             row.NormalizedBaseSummary,
             row.SheetName,
-            row.SourceRowNumber);
+            row.SourceRowNumber,
+            row.DocumentDate,
+            row.HasKemTheo);
 }

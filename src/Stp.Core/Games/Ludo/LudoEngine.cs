@@ -1,21 +1,25 @@
-using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Stp.Core.Games.Ludo;
 
 /// <summary>
-/// Engine quản lý logic Cờ Cá Ngựa Nông Trại (Ludo Farm).
-/// Logic thuần C#, độc lập UI, hỗ trợ 2-4 người chơi, bot AI và chơi online thời gian thực.
+/// Engine quản lý logic Cờ Cá Ngựa "Luân Chuyển Hồ Sơ" (Ludo Archive).
+/// Logic thuần C#, độc lập UI, dùng chung giữa client và server, hỗ trợ 2-4 người chơi, bot AI và SignalR.
 /// </summary>
 public sealed class LudoEngine
 {
-    public static readonly int[] StartTiles = [0, 13, 26, 39]; // Đỏ(0), Xanh dương(13), Vàng(26), Xanh lá(39)
+    // Ô xuất phát của 4 người chơi: Đỏ(0), Xanh dương(13), Vàng(26), Xanh lá(39)
+    public static readonly int[] StartTiles = [0, 13, 26, 39];
+
+    // Các ô an toàn có dấu sao trên vòng 52 ô: 4 ô xuất phát + 4 ô sao giữa luồng
+    public static readonly int[] SafeTiles = [0, 8, 13, 21, 26, 34, 39, 47];
 
     private readonly IDiceRoller _diceRoller;
     public LudoRuleOptions Rules { get; }
 
     public List<LudoPlayer> Players { get; private set; } = new();
     public int CurrentPlayerIndex { get; private set; } = 0;
-    public LudoPlayer CurrentPlayer => Players[CurrentPlayerIndex];
+    public LudoPlayer CurrentPlayer => Players.Count > CurrentPlayerIndex ? Players[CurrentPlayerIndex] : Players[0];
     public LudoColor CurrentTurnColor => CurrentPlayer.Color;
 
     public int LastDiceRoll { get; private set; } = 0;
@@ -24,6 +28,8 @@ public sealed class LudoEngine
     public int ConsecutiveSixes { get; private set; } = 0;
 
     public bool IsGameOver { get; private set; } = false;
+    public bool IsFinished => IsGameOver;
+
     public LudoPlayer? Winner { get; private set; } = null;
     public List<LudoPlayer> Rankings { get; private set; } = new();
 
@@ -57,7 +63,7 @@ public sealed class LudoEngine
         ConsecutiveSixes = 0;
         LastMove = null;
 
-        string[] defaultNames = ["Nông dân Đỏ", "Nông dân Lam", "Nông dân Vàng", "Nông dân Lục"];
+        string[] defaultNames = ["Cán bộ Đỏ", "Cán bộ Lam", "Cán bộ Vàng", "Cán bộ Lục"];
         var colors = new[] { LudoColor.Red, LudoColor.Blue, LudoColor.Yellow, LudoColor.Green };
 
         for (int i = 0; i < playerCount; i++)
@@ -66,7 +72,7 @@ public sealed class LudoEngine
             {
                 Color = colors[i],
                 Name = customNames != null && i < customNames.Count ? customNames[i] : defaultNames[i],
-                IsBot = includeBots && i > 0, // Người 0 là player, còn lại là bot nếu bật
+                IsBot = includeBots && i > 0,
                 IsActive = true,
                 Pieces = Enumerable.Range(0, 4).Select(id => new LudoPiece
                 {
@@ -83,13 +89,22 @@ public sealed class LudoEngine
     }
 
     /// <summary>
-    /// Đổ xúc xắc.
+    /// Đổ xúc xắc qua IDiceRoller.
     /// </summary>
     public (int Dice, List<LudoMove> LegalMoves) RollDice()
     {
         if (!CanRoll || IsGameOver) return (LastDiceRoll, new List<LudoMove>());
 
         int roll = _diceRoller.Roll();
+        return ProcessDiceRoll(roll);
+    }
+
+    /// <summary>
+    /// Xử lý xúc xắc (hỗ trợ cả server authoritative và unit testing).
+    /// </summary>
+    public (int Dice, List<LudoMove> LegalMoves) ProcessDiceRoll(int roll)
+    {
+        roll = Math.Clamp(roll, 1, 6);
         LastDiceRoll = roll;
         CanRoll = false;
 
@@ -98,7 +113,7 @@ public sealed class LudoEngine
             ConsecutiveSixes++;
             if (Rules.ThreeSixesLoseTurn && ConsecutiveSixes >= 3)
             {
-                // Phạt 3 lần 6 liên tiếp: mất lượt
+                // Luật phụ: 3 lần 6 liên tiếp mất lượt
                 ConsecutiveSixes = 0;
                 NextTurn();
                 return (roll, new List<LudoMove>());
@@ -137,7 +152,6 @@ public sealed class LudoEngine
             var barnPiece = player.Pieces.FirstOrDefault(p => p.State == LudoPieceState.InBarn);
             if (barnPiece != null)
             {
-                // Kiểm tra ô xuất phát có quân cùng màu chặn không
                 var pieceAtStart = GetPieceAtTrack(startTile);
                 if (pieceAtStart == null || pieceAtStart.Color != playerColor)
                 {
@@ -156,7 +170,7 @@ public sealed class LudoEngine
             }
         }
 
-        // 2. Nước đi của các quân đang trên bàn hoặc đang về chuồng
+        // 2. Nước đi của các quân đang trên đường chạy hoặc trong đường về nhà
         foreach (var piece in player.Pieces)
         {
             if (piece.State == LudoPieceState.OnTrack)
@@ -174,9 +188,9 @@ public sealed class LudoEngine
                     }
                     else if (pieceAtTarget.Color != playerColor)
                     {
-                        // Kiểm tra ô an toàn (ô xuất phát của đối thủ có thể cấu hình an toàn)
-                        bool isSafeStart = Rules.SafeStartingSquare && IsOpponentStartTile(targetTile, pieceAtTarget.Color);
-                        if (!isSafeStart)
+                        // Kiểm tra ô an toàn: ô an toàn không bị đá
+                        bool isSafe = Rules.SafeStartingSquare && IsSafeCell(targetTile);
+                        if (!isSafe)
                         {
                             moves.Add(new LudoMove(
                                 piece.Id,
@@ -190,20 +204,24 @@ public sealed class LudoEngine
                             ));
                         }
                     }
+                    else
+                    {
+                        // Ô đã có quân cùng màu: không thể chồng lên trừ khi có luật phụ rào chắn
+                    }
                 }
                 else
                 {
-                    // Chuẩn bị vào chuồng đích (HomeTrack)
+                    // Chuyển vào đường về nhà (HomeTrack 6 bậc)
                     int homeStep = newSteps - Rules.TotalTrackCells;
                     if (homeStep < Rules.HomeTrackCells)
                     {
-                        // Kiểm tra bậc này có bị quân mình chiếm không
                         var pieceAtHome = player.Pieces.FirstOrDefault(p => p.State == LudoPieceState.InHomeTrack && p.HomeTrackStep == homeStep);
                         if (pieceAtHome == null)
                         {
                             moves.Add(new LudoMove(piece.Id, playerColor, false, homeStep, true, false));
                         }
                     }
+                    // Nếu homeStep >= HomeTrackCells (vượt quá bậc 6) thì không hợp lệ (không vượt quá đích)
                 }
             }
             else if (piece.State == LudoPieceState.InHomeTrack)
@@ -225,29 +243,34 @@ public sealed class LudoEngine
     }
 
     /// <summary>
-    /// Thực hiện một nước đi hợp lệ.
+    /// Thực hiện một nước đi hợp lệ và trả về kết quả chi tiết LudoStepResult.
     /// </summary>
-    public bool ApplyMove(LudoMove move)
+    public LudoStepResult Apply(LudoMove move)
     {
         var player = Players.FirstOrDefault(p => p.Color == move.Player);
-        if (player == null || move.PieceId < 0 || move.PieceId >= player.Pieces.Count) return false;
+        if (player == null || move.PieceId < 0 || move.PieceId >= player.Pieces.Count)
+        {
+            return new LudoStepResult(false, null, false, false, null, null, IsGameOver);
+        }
 
         var piece = player.Pieces[move.PieceId];
+        LudoPiece? kickedPiece = null;
 
-        // 1. Xử lý đá quân đối phương nếu có
+        // 1. Xử lý đá quân đối phương về chuồng
         if (move.IsKick && move.KickedPlayer.HasValue && move.KickedPieceId.HasValue)
         {
             var oppPlayer = Players.FirstOrDefault(p => p.Color == move.KickedPlayer.Value);
-            var oppPiece = oppPlayer?.Pieces.FirstOrDefault(p => p.Id == move.KickedPieceId.Value);
-            if (oppPiece != null)
+            kickedPiece = oppPlayer?.Pieces.FirstOrDefault(p => p.Id == move.KickedPieceId.Value);
+            if (kickedPiece != null)
             {
-                // Bị đá bay về chuồng (-1)
-                oppPiece.State = LudoPieceState.InBarn;
-                oppPiece.TrackPosition = -1;
-                oppPiece.HomeTrackStep = -1;
-                oppPiece.StepsTraveled = 0;
+                kickedPiece.State = LudoPieceState.InBarn;
+                kickedPiece.TrackPosition = -1;
+                kickedPiece.HomeTrackStep = -1;
+                kickedPiece.StepsTraveled = 0;
             }
         }
+
+        bool reachedGoal = false;
 
         // 2. Cập nhật vị trí quân di chuyển
         if (move.IsDeploy)
@@ -264,10 +287,11 @@ public sealed class LudoEngine
             piece.HomeTrackStep = move.TargetPosition;
             piece.StepsTraveled = Rules.TotalTrackCells + move.TargetPosition;
 
-            // Nếu đến bậc cao nhất (bậc 6 -> index 5) thì hoàn thành
+            // Nếu đến bậc cao nhất (bậc 6 -> index 5) thì hoàn thành vào tủ lưu trữ
             if (piece.HomeTrackStep == Rules.HomeTrackCells - 1)
             {
                 piece.State = LudoPieceState.Finished;
+                reachedGoal = true;
             }
         }
         else
@@ -291,23 +315,35 @@ public sealed class LudoEngine
             {
                 Winner = player;
                 IsGameOver = true;
-                return true;
             }
         }
 
-        // 4. Quyết định lượt tiếp theo: Đổ 6 được đi thêm lượt
-        if (LastDiceRoll == 6 && !IsGameOver)
+        bool hasBonusTurn = (LastDiceRoll == 6) && !IsGameOver;
+
+        if (hasBonusTurn)
         {
             CanRoll = true;
-            // Giữ nguyên CurrentPlayerIndex
         }
         else
         {
             NextTurn();
         }
 
-        return true;
+        return new LudoStepResult(
+            Success: true,
+            Move: move,
+            HasBonusTurn: hasBonusTurn,
+            PieceReachedGoal: reachedGoal,
+            KickedPiece: kickedPiece,
+            Winner: Winner,
+            IsGameOver: IsGameOver
+        );
     }
+
+    /// <summary>
+    /// Alias tương thích ngược trả về bool.
+    /// </summary>
+    public bool ApplyMove(LudoMove move) => Apply(move).Success;
 
     /// <summary>
     /// Chuyển lượt sang người chơi tiếp theo còn hoạt động.
@@ -333,35 +369,11 @@ public sealed class LudoEngine
         }
     }
 
-    /// <summary>
-    /// Trí tuệ nhân tạo (Bot AI) tự động tính toán nước đi tốt nhất.
-    /// </summary>
-    public LudoMove? SelectBotMove(List<LudoMove> legalMoves)
-    {
-        if (legalMoves.Count == 0) return null;
-        if (BotLevel == BotDifficulty.Easy)
-        {
-            return legalMoves[Random.Shared.Next(legalMoves.Count)];
-        }
+    public IReadOnlyList<LudoPlayer> GetRanking() => Rankings.AsReadOnly();
 
-        // Bot Thường (Chiến thuật): Ưu tiên Đá quân > Về đích > Ra quân > Đi xa nhất
-        var kickMove = legalMoves.FirstOrDefault(m => m.IsKick);
-        if (kickMove != null) return kickMove;
+    public static bool IsSafeCell(int tile) => SafeTiles.Contains(tile);
 
-        var finishMove = legalMoves.FirstOrDefault(m => m.IsHomeTrack && m.TargetPosition == Rules.HomeTrackCells - 1);
-        if (finishMove != null) return finishMove;
-
-        var homeMove = legalMoves.FirstOrDefault(m => m.IsHomeTrack);
-        if (homeMove != null) return homeMove;
-
-        var deployMove = legalMoves.FirstOrDefault(m => m.IsDeploy);
-        if (deployMove != null) return deployMove;
-
-        // Đi quân xa nhất
-        return legalMoves.OrderByDescending(m => m.TargetPosition).First();
-    }
-
-    private LudoPiece? GetPieceAtTrack(int trackPos)
+    public LudoPiece? GetPieceAtTrack(int trackPos)
     {
         foreach (var p in Players)
         {
@@ -371,14 +383,82 @@ public sealed class LudoEngine
         return null;
     }
 
-    private static bool IsOpponentStartTile(int tile, LudoColor color)
+    public void SetPieceDirect(LudoColor color, int pieceId, LudoPieceState state, int trackPosition = -1, int homeTrackStep = -1, int stepsTraveled = 0)
     {
-        return StartTiles[(int)color] == tile;
+        var player = Players.FirstOrDefault(p => p.Color == color);
+        if (player != null && pieceId >= 0 && pieceId < player.Pieces.Count)
+        {
+            var piece = player.Pieces[pieceId];
+            piece.State = state;
+            piece.TrackPosition = trackPosition;
+            piece.HomeTrackStep = homeTrackStep;
+            piece.StepsTraveled = stepsTraveled;
+        }
+    }
+
+    public void SetCurrentPlayerForTesting(int playerIndex, int diceRoll = 0, bool canRoll = false)
+    {
+        CurrentPlayerIndex = playerIndex;
+        LastDiceRoll = diceRoll;
+        CanRoll = canRoll;
+    }
+
+    public LudoEngine Clone()
+    {
+        var clone = new LudoEngine(_diceRoller, Rules)
+        {
+            CurrentPlayerIndex = CurrentPlayerIndex,
+            LastDiceRoll = LastDiceRoll,
+            CanRoll = CanRoll,
+            ConsecutiveSixes = ConsecutiveSixes,
+            IsGameOver = IsGameOver,
+            Winner = Winner,
+            Mode = Mode,
+            BotLevel = BotLevel,
+            LastMove = LastMove
+        };
+        clone.Players = Players.Select(p => p.Clone()).ToList();
+        clone.Rankings = Rankings.Select(p => clone.Players.First(cp => cp.Color == p.Color)).ToList();
+        clone.History = new List<LudoMove>(History);
+        return clone;
+    }
+
+    public string Serialize()
+    {
+        var state = new
+        {
+            currentPlayerIndex = CurrentPlayerIndex,
+            lastDiceRoll = LastDiceRoll,
+            canRoll = CanRoll,
+            consecutiveSixes = ConsecutiveSixes,
+            isGameOver = IsGameOver,
+            players = Players.Select(p => new
+            {
+                color = (int)p.Color,
+                name = p.Name,
+                isBot = p.IsBot,
+                isActive = p.IsActive,
+                pieces = p.Pieces.Select(pc => new
+                {
+                    id = pc.Id,
+                    state = (int)pc.State,
+                    trackPos = pc.TrackPosition,
+                    homeStep = pc.HomeTrackStep,
+                    steps = pc.StepsTraveled
+                }).ToArray()
+            }).ToArray()
+        };
+        return JsonSerializer.Serialize(state);
     }
 
     /// <summary>
-    /// Đóng gói trạng thái DTO nhỏ gọn gửi sang Canvas JS Renderer.
+    /// Chọn nước đi tối ưu cho Bot AI dựa theo danh sách nước hợp lệ và độ khó cấu hình.
     /// </summary>
+    public LudoMove? SelectBotMove(IReadOnlyList<LudoMove> legalMoves)
+    {
+        return LudoBot.SelectMove(this, CurrentTurnColor, legalMoves, BotLevel);
+    }
+
     public object ToDto()
     {
         return new

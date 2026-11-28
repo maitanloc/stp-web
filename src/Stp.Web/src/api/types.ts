@@ -459,6 +459,8 @@ export interface SummaryRowResponse {
   sheet?: string
   /** Số dòng Excel thật trong sheet nguồn; bản một sheet thì bằng rowNumber. */
   sourceRowNumber?: number
+  documentDate?: string
+  hasKemTheo?: boolean
 }
 
 export interface SummaryRowsResponse {
@@ -475,6 +477,27 @@ export interface SummaryChangeRequest {
   sheetNumber?: string | null
   documentNumber?: string | null
   numberLabel?: string | null
+  documentDate?: string | null
+}
+
+export interface SummaryGenerateRenunciationRequest {
+  rowCount: number
+  year?: number | null
+  defaultDate?: string | null
+  dossierNumber?: string | null
+  prefix?: string | null
+  honorific?: string | null
+  author?: string | null
+  defaultItems?: string[] | null
+  seedNames?: string[] | null
+  includeSampleData?: boolean
+  makeActive?: boolean | null
+}
+
+export interface SummaryImportGoogleSheetRequest {
+  url: string
+  sheetName?: string | null
+  makeActive?: boolean | null
 }
 
 export interface SummaryYearReportResponse {

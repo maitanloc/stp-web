@@ -1,0 +1,70 @@
+{
+  "description": "Cross-platform test vectors for Snake / Đàn Gà Con engine (C# and JS)",
+  "version": 1,
+  "vectors": [
+    {
+      "name": "InitialState",
+      "width": 20,
+      "height": 20,
+      "wrap": false,
+      "inputs": [],
+      "ticks": 0,
+      "expectedHead": { "x": 10, "y": 10 },
+      "expectedLength": 3,
+      "expectedDirection": "Right",
+      "expectedStatus": "Ready",
+      "expectedScore": 0
+    },
+    {
+      "name": "StraightMovement",
+      "width": 20,
+      "height": 20,
+      "wrap": false,
+      "inputs": [],
+      "ticks": 3,
+      "expectedHead": { "x": 13, "y": 10 },
+      "expectedLength": 3,
+      "expectedDirection": "Right",
+      "expectedStatus": "Running",
+      "expectedScore": 0
+    },
+    {
+      "name": "TurnQueueDownAndLeft",
+      "width": 20,
+      "height": 20,
+      "wrap": false,
+      "inputs": [
+        { "tick": 0, "direction": "Down" },
+        { "tick": 0, "direction": "Left" }
+      ],
+      "ticks": 2,
+      "expectedHead": { "x": 9, "y": 11 },
+      "expectedLength": 3,
+      "expectedDirection": "Left",
+      "expectedStatus": "Running",
+      "expectedScore": 0
+    },
+    {
+      "name": "WallCollisionGameOver",
+      "width": 20,
+      "height": 20,
+      "wrap": false,
+      "inputs": [],
+      "ticks": 10,
+      "expectedHead": { "x": 19, "y": 10 },
+      "expectedStatus": "GameOver",
+      "expectedReason": "Tường"
+    },
+    {
+      "name": "WallWrapSuccess",
+      "width": 20,
+      "height": 20,
+      "wrap": true,
+      "inputs": [],
+      "ticks": 10,
+      "expectedHead": { "x": 0, "y": 10 },
+      "expectedStatus": "Running",
+      "expectedReason": null
+    }
+  ]
+}

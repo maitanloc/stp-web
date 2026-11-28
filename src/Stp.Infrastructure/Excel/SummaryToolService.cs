@@ -44,6 +44,8 @@ public sealed class SummaryToolService : ISummaryToolService
         "giấy biên nhận",
         "đơn xin đăng ký kết hôn",
         "đơn xin đăng ký kết hôn với người nước ngoài",
+        "đơn xin thôi quốc tịch",
+        "bản khai lý lịch",
         "đơn xin xác nhận độc thân",
         "đơn xin chứng nhận độc thân",
         "giấy chứng nhận đăng ký nhân khẩu",
@@ -188,7 +190,59 @@ public sealed class SummaryToolService : ISummaryToolService
         "bản tường trình",
         "tờ khai danh dạ khai sinh",
         "xác nhận quốc tịch",
-        "giấy xác nhận quốc tịch"
+        "giấy xác nhận quốc tịch",
+
+        // ==== Bổ sung cho nghiệp vụ Thay đổi, Cải chính hộ tịch ====
+        "đơn xin điều chỉnh",
+        "đơn xin điều chỉnh hộ tịch",
+        "đơn xin điều chỉnh hộ khẩu",
+        "đơn xin thay đổi họ tên",
+        "đơn xin cải chính",
+        "đơn xin cải chính hộ tịch",
+        "nhân khẩu đăng ký thường trú",
+        "học bạ",
+        "bằng tốt nghiệp",
+        "văn bằng chứng chỉ",
+        "phiếu xác minh hộ khẩu",
+        "giấy cam đoan",
+        "bản tự khai",
+        "lý lịch đảng viên",
+        "lý lịch cán bộ",
+        "sổ lao động",
+        "bản sao khai sinh",
+
+        // ==== Bổ sung cho nghiệp vụ Quốc tịch (Thôi quốc tịch & Nhập quốc tịch Việt Nam) ====
+        "đơn xin thôi quốc tịch",
+        "bản khai lý lịch",
+        "CMND",
+        "passport",
+        "phiếu lý lịch tư pháp",
+        "đơn xin xác nhận",
+        "thông báo",
+        "giấy khai sinh",
+        "đơn xin xác nhận thường trú",
+        "giấy ủy quyền",
+        "đơn ưng thuận cho con thôi quốc tịch",
+        "công văn",
+        "đơn xin thôi quốc tịch Việt Nam",
+        "Đơn xin nhập quốc tịch Việt Nam",
+        "chứng nhận đồng ý thôi quốc tịch",
+        "giấy xác nhận không nợ thuế",
+        "giấy bảo lãnh nhập quốc tịch nước ngoài",
+        "giấy xác nhận được nhập quốc tịch nước ngoài",
+        "bản sao hộ chiếu",
+        "Visa",
+        "thẻ tạm trú",
+        "biên lai thu tiền, thuế, phí, lệ phí",
+        "sổ thụ lý hồ sơ các việc về quốc tịch",
+        "xác nhận công tác",
+        "giấy tiếp nhận hồ sơ",
+        "danh mục hồ sơ xin nhập quốc tịch Việt Nam",
+        "đơn xin xác nhận tạm trú",
+        "phiếu khai báo tạm trú",
+        "phiếu khám sức khỏe tâm thần",
+        "chứng nhận ly hôn",
+        "đơn tường trình"
     };
 
     private static readonly string[] DocumentKeywords =
@@ -196,7 +250,9 @@ public sealed class SummaryToolService : ISummaryToolService
         "giay", "don", "phieu", "chung", "khai", "ho khau", "cmnd", "cong ham",
         "thi thuc", "ho chieu", "so yeu", "trich luc", "quyet dinh", "bien nhan",
         "xac nhan", "chuyen khoa", "kham suc khoe", "dang ky", "ban sao", "bien ban",
-        "bien lai", "thong bao", "hoan tra", "ly lich", "tuong trinh"
+        "bien lai", "thong bao", "hoan tra", "ly lich", "tuong trinh", "dieu chinh",
+        "cai chinh", "hoc ba", "bang tot nghiep", "nhan khau", "cam doan", "tu khai",
+        "thoi quoc tich", "quoc tich", "no thue", "visa", "tam tru"
     };
 
     private readonly IFileStorage _storage;
@@ -269,6 +325,208 @@ public sealed class SummaryToolService : ISummaryToolService
             _storage.DeleteDirectory(_storage.GetJobUploadDirectory(sessionId));
             throw;
         }
+    }
+
+    /// <summary>
+    /// Tạo mới workbook Mục lục văn bản Thôi quốc tịch Việt Nam (chuẩn form STP: MỤC LỤC VĂN BẢN,
+    /// Hồ sơ số, 7 cột chuẩn) với N dòng được gen tự động theo cấu hình hoặc danh sách họ tên.
+    /// </summary>
+    public async Task<SummaryWorkbook> CreateRenunciationSessionAsync(
+        SummaryGenerateRenunciationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        var rowCount = Math.Clamp(options.RowCount, 1, 500);
+        var year = options.Year ?? DateTime.Now.Year;
+        var dossierNumber = string.IsNullOrWhiteSpace(options.DossierNumber) ? "01" : options.DossierNumber.Trim();
+        var prefix = string.IsNullOrWhiteSpace(options.Prefix) ? "Về việc cho thôi quốc tịch của" : options.Prefix.Trim();
+        var defaultHonorific = string.IsNullOrWhiteSpace(options.Honorific) ? "ông (bà)" : options.Honorific.Trim();
+        var author = string.IsNullOrWhiteSpace(options.Author) ? "Sở Tư pháp" : options.Author.Trim();
+        var defaultDate = string.IsNullOrWhiteSpace(options.DefaultDate)
+            ? (options.IncludeSampleData ? $"15/06/{year}" : string.Empty)
+            : options.DefaultDate.Trim();
+
+        var sampleNames = new[]
+        {
+            ("ông", "NGUYỄN VĂN MINH"),
+            ("bà", "TRẦN THỊ LAN ANH"),
+            ("ông", "LÊ HOÀNG NAM"),
+            ("bà", "PHẠM THỊ HƯƠNG"),
+            ("ông", "HOÀNG QUỐC BẢO"),
+            ("bà", "VŨ NGỌC MAI"),
+            ("ông", "ĐẶNG MINH TUẤN"),
+            ("bà", "BÙI THỊ THANH HÀ"),
+            ("ông", "NGÔ ĐỨC THẮNG"),
+            ("bà", "CHƯƠNG NHỤC CHÁNH")
+        };
+
+        var seedNames = (options.SeedNames ?? Array.Empty<string>())
+            .Select(n => n.Trim())
+            .Where(n => n.Length > 0)
+            .ToList();
+
+        var targetCount = seedNames.Count > 0 ? Math.Max(rowCount, seedNames.Count) : rowCount;
+        var defaultItems = (options.DefaultItems ?? Array.Empty<string>())
+            .Select(i => i.Trim())
+            .Where(i => i.Length > 0)
+            .ToList();
+
+        if (options.IncludeSampleData && defaultItems.Count == 0)
+        {
+            defaultItems = new List<string>
+            {
+                "đơn xin thôi quốc tịch",
+                "bản khai lý lịch",
+                "CMND",
+                "passport",
+                "phiếu lý lịch tư pháp",
+                "đơn xin xác nhận",
+                "thông báo",
+                "giấy khai sinh",
+                "đơn xin xác nhận thường trú",
+                "giấy ủy quyền"
+            };
+        }
+
+        using var workbook = new XLWorkbook();
+        var ws = workbook.AddWorksheet("Sheet1");
+
+        ws.Cell("B2").Value = "MỤC LỤC VĂN BẢN";
+        ws.Cell("B2").Style.Font.Bold = true;
+        ws.Cell("B2").Style.Font.FontSize = 14;
+
+        ws.Cell("B3").Value = $"Hồ sơ số: {dossierNumber}";
+        ws.Cell("B3").Style.Font.Bold = true;
+
+        var headers = new[]
+        {
+            "Số TT",
+            "Số, ký hiệu văn bản",
+            "Ngày, tháng, văn bản",
+            "Tên loại và trích yếu nội dung văn bản",
+            "Tác giả văn bản",
+            "Tờ số",
+            "Ghi chú"
+        };
+
+        for (var c = 0; c < headers.Length; c++)
+        {
+            var cell = ws.Cell(4, c + 1);
+            cell.Value = headers[c];
+            cell.Style.Font.Bold = true;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#F3F4F6");
+            cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        }
+
+        var itemsSuffix = defaultItems.Count > 0
+            ? $" (kèm theo {string.Join(", ", defaultItems)})"
+            : string.Empty;
+
+        for (var i = 0; i < targetCount; i++)
+        {
+            var rowIdx = 5 + i;
+            var stt = (i + 1).ToString("D2", CultureInfo.InvariantCulture);
+
+            string honorific = defaultHonorific;
+            string personName = string.Empty;
+
+            if (i < seedNames.Count)
+            {
+                (honorific, personName) = ParseHonorificAndName(seedNames[i], defaultHonorific);
+            }
+            else if (options.IncludeSampleData)
+            {
+                var sample = sampleNames[i % sampleNames.Length];
+                honorific = sample.Item1;
+                personName = sample.Item2;
+            }
+
+            var summary = string.IsNullOrWhiteSpace(personName)
+                ? $"{prefix} {honorific} {itemsSuffix}".Trim()
+                : $"{prefix} {honorific} {personName}{itemsSuffix}";
+
+            ws.Cell(rowIdx, 1).Value = stt;
+            ws.Cell(rowIdx, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+
+            if (options.IncludeSampleData)
+            {
+                ws.Cell(rowIdx, 2).Value = $"{100 + i + 1}/QĐ-CTN";
+            }
+
+            if (!string.IsNullOrWhiteSpace(defaultDate))
+            {
+                ws.Cell(rowIdx, 3).Value = defaultDate;
+            }
+
+            ws.Cell(rowIdx, 4).Value = summary;
+            ws.Cell(rowIdx, 4).Style.Alignment.WrapText = true;
+            ws.Cell(rowIdx, 5).Value = author;
+
+            if (options.IncludeSampleData)
+            {
+                var startPage = (i * 12) + 1;
+                var endPage = startPage + 11;
+                ws.Cell(rowIdx, 6).Value = $"{startPage:D2}-{endPage:D2}";
+            }
+
+            for (var c = 1; c <= 7; c++)
+            {
+                ws.Cell(rowIdx, c).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                ws.Cell(rowIdx, c).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            }
+        }
+
+        ws.Column(1).Width = 9;
+        ws.Column(2).Width = 20;
+        ws.Column(3).Width = 18;
+        ws.Column(4).Width = 65;
+        ws.Column(5).Width = 24;
+        ws.Column(6).Width = 12;
+        ws.Column(7).Width = 16;
+
+        using var ms = new MemoryStream();
+        workbook.SaveAs(ms);
+        ms.Position = 0;
+
+        var fileName = $"Thoi_quoc_tich_HS{dossierNumber}_{year}.xlsx";
+        return await CreateSessionAsync(ms, fileName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static (string Honorific, string Name) ParseHonorificAndName(string rawLine, string defaultHonorific)
+    {
+        var trimmed = Regex.Replace(rawLine.Trim(), @"\s+", " ");
+        var lower = NormalizeKey(trimmed);
+
+        string honorific = defaultHonorific;
+        string namePart = trimmed;
+
+        if (lower.StartsWith("ong (ba) ", StringComparison.Ordinal))
+        {
+            honorific = "ông (bà)";
+            namePart = trimmed[9..].Trim();
+        }
+        else if (lower.StartsWith("ong/ba ", StringComparison.Ordinal))
+        {
+            honorific = "ông (bà)";
+            namePart = trimmed[7..].Trim();
+        }
+        else if (lower.StartsWith("ong ", StringComparison.Ordinal))
+        {
+            honorific = "ông";
+            namePart = trimmed[4..].Trim();
+        }
+        else if (lower.StartsWith("ba ", StringComparison.Ordinal))
+        {
+            honorific = "bà";
+            namePart = trimmed[3..].Trim();
+        }
+        else if (lower.Contains(" thi ", StringComparison.Ordinal) || lower.StartsWith("thi ", StringComparison.Ordinal))
+        {
+            honorific = "bà";
+        }
+
+        return (honorific, namePart.ToUpper(CultureInfo.GetCultureInfo("vi-VN")));
     }
 
     public SummaryWorkbook? GetSession(Guid sessionId)
@@ -444,7 +702,7 @@ public sealed class SummaryToolService : ISummaryToolService
 
             changeMap.TryGetValue(row.RowNumber, out var change);
             var plan = CreatePlan(row, change, session.Catalog);
-            if (plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged)
+            if (plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged || plan.DocumentDateChanged)
             {
                 result.Add(ToPreview(plan));
                 if (result.Count >= MaxPreviewRows)
@@ -481,7 +739,7 @@ public sealed class SummaryToolService : ISummaryToolService
             changeMap.TryGetValue(row.RowNumber, out var change);
             var plan = CreatePlan(row, change, session.Catalog);
 
-            if (plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged)
+            if (plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged || plan.DocumentDateChanged)
             {
                 changedRows++;
                 if (plan.Normalized)
@@ -737,6 +995,16 @@ public sealed class SummaryToolService : ISummaryToolService
                 changedRows.Add(row.RowNumber);
             }
 
+            if (plan.DocumentDateChanged)
+            {
+                AddPatch(
+                    row.SheetName,
+                    row.SourceRowNumber,
+                    columns.DateColumn,
+                    plan.DocumentDate ?? string.Empty);
+                changedRows.Add(row.RowNumber);
+            }
+
             if (plan.Normalized)
             {
                 normalizedRows++;
@@ -795,7 +1063,8 @@ public sealed class SummaryToolService : ISummaryToolService
             session.SheetNumberColumn,
             session.SheetNumberHeader,
             session.DocumentNumberColumn,
-            session.NumberColumn);
+            session.NumberColumn,
+            session.DateColumn);
     }
 
     private sealed record SummarySheetPatchBuild(
@@ -1154,8 +1423,8 @@ public sealed class SummaryToolService : ISummaryToolService
         var lastColumn = sheet.LastColumnUsed()?.ColumnNumber() ?? summaryColumn;
         var summaryColumnLetter = sheet.Column(summaryColumn).ColumnLetter();
 
-        var numberColumn = DetectNumberColumn(sheet, lastRow);
-        var documentNumberColumn = DetectDocumentNumberColumn(sheet, headerRow, lastColumn);
+        var numberColumn = DetectNumberColumn(sheet, headerRow, lastRow);
+        var (documentNumberColumn, hasDedicatedDocNumHeader) = DetectDocumentNumberColumn(sheet, headerRow, lastColumn);
         var dateColumn = DetectDateColumn(sheet, headerRow, lastColumn, summaryColumn);
         var sheetNumberColumn = DetectSheetNumberColumn(
             sheet,
@@ -1173,6 +1442,7 @@ public sealed class SummaryToolService : ISummaryToolService
             sheetNumberColumn);
         var sheetNumberHeader = sheet.Cell(headerRow, sheetNumberColumn).GetString().Trim();
         var headerCatalog = ExtractHeaderCatalog(sheet, headerRow, summaryColumn, lastColumn);
+        var initialDocumentNumber = ExtractLeadingDossierNumber(sheet, headerRow);
         var rawRows = ReadRawRows(
             sheet,
             headerRow,
@@ -1180,9 +1450,11 @@ public sealed class SummaryToolService : ISummaryToolService
             summaryColumn,
             numberColumn,
             documentNumberColumn,
+            hasDedicatedDocNumHeader,
             sheetNumberColumn,
             dateColumn,
-            documentCodeColumn);
+            documentCodeColumn,
+            initialDocumentNumber);
 
         var observed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in rawRows)
@@ -1239,6 +1511,7 @@ public sealed class SummaryToolService : ISummaryToolService
             SheetNumberHeader = sheetNumberHeader,
             DocumentNumberColumn = sheet.Column(documentNumberColumn).ColumnLetter(),
             NumberColumn = sheet.Column(numberColumn).ColumnLetter(),
+            DateColumn = sheet.Column(dateColumn).ColumnLetter(),
             Catalog = catalog,
             CatalogMeta = catalogMeta,
             Sheets = new[]
@@ -1253,7 +1526,8 @@ public sealed class SummaryToolService : ISummaryToolService
                     sheet.Column(sheetNumberColumn).ColumnLetter(),
                     sheetNumberHeader,
                     sheet.Column(documentNumberColumn).ColumnLetter(),
-                    sheet.Column(numberColumn).ColumnLetter())
+                    sheet.Column(numberColumn).ColumnLetter(),
+                    sheet.Column(dateColumn).ColumnLetter())
             },
             Rows = rows,
             Years = rows
@@ -1384,7 +1658,8 @@ public sealed class SummaryToolService : ISummaryToolService
                 sheetRead.SheetNumberColumn,
                 sheetRead.SheetNumberHeader,
                 sheetRead.DocumentNumberColumn,
-                sheetRead.NumberColumn));
+                sheetRead.NumberColumn,
+                sheetRead.DateColumn));
 
             foreach (var raw in sheetRows)
             {
@@ -1422,6 +1697,7 @@ public sealed class SummaryToolService : ISummaryToolService
             SheetNumberHeader = primary.SheetNumberHeader,
             DocumentNumberColumn = primary.DocumentNumberColumn,
             NumberColumn = primary.NumberColumn,
+            DateColumn = primary.DateColumn,
             Catalog = catalog,
             CatalogMeta = catalogMeta,
             Sheets = sheets,
@@ -1460,6 +1736,7 @@ public sealed class SummaryToolService : ISummaryToolService
         string? SheetNumberHeader,
         string DocumentNumberColumn,
         string NumberColumn,
+        string DateColumn,
         List<string> HeaderCatalog,
         List<RawRow> RawRows);
 
@@ -1470,8 +1747,8 @@ public sealed class SummaryToolService : ISummaryToolService
         var lastRow = sheet.LastRowUsed()?.RowNumber() ?? headerRow;
         var lastColumn = sheet.LastColumnUsed()?.ColumnNumber() ?? summaryColumn;
 
-        var numberColumn = DetectNumberColumn(sheet, lastRow);
-        var documentNumberColumn = DetectDocumentNumberColumn(sheet, headerRow, lastColumn);
+        var numberColumn = DetectNumberColumn(sheet, headerRow, lastRow);
+        var (documentNumberColumn, hasDedicatedDocNumHeader) = DetectDocumentNumberColumn(sheet, headerRow, lastColumn);
         var dateColumn = DetectDateColumn(sheet, headerRow, lastColumn, summaryColumn);
         var sheetNumberColumn = DetectSheetNumberColumn(
             sheet,
@@ -1497,6 +1774,7 @@ public sealed class SummaryToolService : ISummaryToolService
             // của sheet năm là dữ liệu phụ, không dùng.
             numberColumn = 2;
             documentNumberColumn = 2;
+            hasDedicatedDocNumHeader = true;
             dateColumn = 5;
             sheetNumberColumn = 7;
             documentCodeColumn = 0;
@@ -1505,6 +1783,7 @@ public sealed class SummaryToolService : ISummaryToolService
         }
 
         var headerCatalog = ExtractHeaderCatalog(sheet, headerRow, summaryColumn, lastColumn);
+        var initialDocumentNumber = ExtractLeadingDossierNumber(sheet, headerRow);
         var rawRows = ReadRawRows(
             sheet,
             headerRow,
@@ -1512,9 +1791,11 @@ public sealed class SummaryToolService : ISummaryToolService
             summaryColumn,
             numberColumn,
             documentNumberColumn,
+            hasDedicatedDocNumHeader,
             sheetNumberColumn,
             dateColumn,
-            documentCodeColumn);
+            documentCodeColumn,
+            initialDocumentNumber);
 
         return new SheetRead(
             sheet.Name,
@@ -1526,6 +1807,7 @@ public sealed class SummaryToolService : ISummaryToolService
             sheetNumberHeader,
             sheet.Column(documentNumberColumn).ColumnLetter(),
             sheet.Column(numberColumn).ColumnLetter(),
+            sheet.Column(dateColumn).ColumnLetter(),
             headerCatalog,
             rawRows);
     }
@@ -1575,7 +1857,7 @@ public sealed class SummaryToolService : ISummaryToolService
         RawRow raw,
         IReadOnlyList<string> catalog)
     {
-        var (baseSummary, items, hasDocumentList) = ParseSummary(raw.Text, catalog);
+        var (baseSummary, items, hasDocumentList, hasKemTheo) = ParseSummary(raw.Text, catalog);
         var isBroken = LooksLikeBrokenSummary(raw.Text);
         var needsNormalization = MarriageSummaryNormalizer.NeedsNormalization(raw.Text);
         var normalizedSummary = needsNormalization
@@ -1601,6 +1883,7 @@ public sealed class SummaryToolService : ISummaryToolService
             BaseSummary = baseSummary,
             Items = items,
             HasDocumentList = hasDocumentList,
+            HasKemTheo = hasKemTheo,
             HasFormula = raw.HasFormula,
             IsBrokenSummary = isBroken,
             NeedsNormalization = needsNormalization,
@@ -1611,8 +1894,63 @@ public sealed class SummaryToolService : ISummaryToolService
                 ? raw.Type
                 : MarriageSummaryNormalizer.IsMarriageRegistration(raw.Text)
                     ? "Đăng ký kết hôn"
-                    : null
+                    : IsNationalityRenunciation(raw.Text)
+                        ? "Thôi quốc tịch Việt Nam"
+                        : IsNationalityAcquisition(raw.Text)
+                            ? "Nhập quốc tịch Việt Nam"
+                            : IsCivilStatusCorrection(raw.Text)
+                                ? "Cải chính hộ tịch"
+                                : null
         };
+    }
+
+    public static bool IsNationalityRenunciation(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var norm = NormalizeKey(text);
+        return norm.Contains("thoi quoc tich", StringComparison.Ordinal);
+    }
+
+    public static bool IsNationalityAcquisition(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var norm = NormalizeKey(text);
+        return norm.Contains("nhap quoc tich", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Nhận diện hồ sơ thay đổi, cải chính hộ tịch qua trích yếu nội dung văn bản.
+    /// </summary>
+    public static bool IsCivilStatusCorrection(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var norm = NormalizeKey(text);
+        var hasCorrectionAction = norm.Contains("thay doi") || norm.Contains("dieu chinh") || norm.Contains("cai chinh");
+        return hasCorrectionAction;
+    }
+
+    /// <summary>
+    /// Trích xuất số hồ sơ ở dòng đầu file/tiêu đề phân đoạn (ví dụ: "Hồ sơ số: 1321").
+    /// </summary>
+    private static string? ExtractLeadingDossierNumber(IXLWorksheet sheet, int headerRow)
+    {
+        var scanRowLimit = Math.Max(1, headerRow);
+        var scanColLimit = Math.Min(10, sheet.LastColumnUsed()?.ColumnNumber() ?? 10);
+        for (var r = 1; r <= scanRowLimit; r++)
+        {
+            for (var c = 1; c <= scanColLimit; c++)
+            {
+                var text = sheet.Cell(r, c).GetString();
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                var match = Regex.Match(text, @"(?:hồ\s*sơ\s*số|hồ\s*sơ|hs)\s*[:\s-]*\s*([0-9a-zA-Z_\.\-\/]+)", RegexOptions.IgnoreCase);
+                if (match.Success)
+                {
+                    return match.Groups[1].Value.Trim();
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1691,29 +2029,47 @@ public sealed class SummaryToolService : ISummaryToolService
             StringComparison.Ordinal);
     }
 
-    private static int DetectNumberColumn(IXLWorksheet sheet, int lastRow)
+    private static int DetectNumberColumn(IXLWorksheet sheet, int headerRow, int lastRow)
     {
+        // 1. Ưu tiên kiểm tra tiêu đề các cột 1, 2, 3 tại dòng header
+        var lastCol = Math.Min(3, sheet.LastColumnUsed()?.ColumnNumber() ?? 3);
+        for (var col = 1; col <= lastCol; col++)
+        {
+            var header = NormalizeKey(sheet.Cell(headerRow, col).GetString());
+            if (header is "so tt" or "stt" or "tt" or "so thu tu")
+            {
+                return col;
+            }
+        }
+
+        // 2. Nếu không có tiêu đề rõ ràng, đếm số lượng ô có dữ liệu dạng số
+        var aCount = 0;
         var bCount = 0;
         var cCount = 0;
         var sampleEnd = Math.Min(lastRow, 400);
 
-        for (var row = 2; row <= sampleEnd; row++)
+        for (var row = headerRow + 1; row <= sampleEnd; row++)
         {
-            if (!string.IsNullOrWhiteSpace(sheet.Cell(row, 2).GetString()))
-            {
-                bCount++;
-            }
+            if (LooksLikeRowNumber(sheet.Cell(row, 1).GetString())) aCount++;
+            if (LooksLikeRowNumber(sheet.Cell(row, 2).GetString())) bCount++;
+            if (LooksLikeRowNumber(sheet.Cell(row, 3).GetString())) cCount++;
+        }
 
-            if (!string.IsNullOrWhiteSpace(sheet.Cell(row, 3).GetString()))
-            {
-                cCount++;
-            }
+        if (aCount > 0 && aCount >= bCount && aCount >= cCount)
+        {
+            return 1;
         }
 
         return bCount >= cCount ? 2 : 3;
     }
 
-    private static int DetectDocumentNumberColumn(
+    private static bool LooksLikeRowNumber(string text)
+    {
+        var trimmed = text.Trim();
+        return int.TryParse(trimmed, out _) || Regex.IsMatch(trimmed, @"^\d+[a-zA-Z]?$");
+    }
+
+    private static (int Column, bool HasDedicatedHeader) DetectDocumentNumberColumn(
         IXLWorksheet sheet,
         int headerRow,
         int lastColumn)
@@ -1724,11 +2080,11 @@ public sealed class SummaryToolService : ISummaryToolService
             if (header.Contains("ho so so", StringComparison.Ordinal)
                 || header.Contains("so ho so", StringComparison.Ordinal))
             {
-                return column;
+                return (column, true);
             }
         }
 
-        return Math.Min(3, Math.Max(1, lastColumn));
+        return (Math.Min(3, Math.Max(1, lastColumn)), false);
     }
 
     /// <summary>
@@ -1843,14 +2199,24 @@ public sealed class SummaryToolService : ISummaryToolService
         int lastColumn,
         int summaryColumn)
     {
-        for (var column = summaryColumn + 1; column <= lastColumn; column++)
+        for (var column = 1; column <= lastColumn; column++)
         {
+            if (column == summaryColumn)
+            {
+                continue;
+            }
+
             var header = NormalizeKey(sheet.Cell(headerRow, column).GetString());
-            if (header.Contains("thoi gian tai lieu", StringComparison.Ordinal)
-                || header.Contains("ngay thang", StringComparison.Ordinal)
-                || header.Contains("ngay van ban", StringComparison.Ordinal)
-                || header.Contains("ngay ban hanh", StringComparison.Ordinal)
-                || header == "ngay")
+            var headerClean = Regex.Replace(header, @"[^\w\s]", " ");
+            headerClean = Regex.Replace(headerClean, @"\s+", " ").Trim();
+
+            if (headerClean.Contains("thoi gian tai lieu", StringComparison.Ordinal)
+                || headerClean.Contains("ngay thang", StringComparison.Ordinal)
+                || headerClean.Contains("ngay van ban", StringComparison.Ordinal)
+                || headerClean.Contains("ngay ban hanh", StringComparison.Ordinal)
+                || headerClean.Contains("thoi gian", StringComparison.Ordinal)
+                || headerClean == "ngay"
+                || (headerClean.Contains("ngay") && (headerClean.Contains("thang") || headerClean.Contains("van ban"))))
             {
                 return column;
             }
@@ -2022,31 +2388,70 @@ public sealed class SummaryToolService : ISummaryToolService
         int summaryColumn,
         int numberColumn,
         int documentNumberColumn,
+        bool hasDedicatedDocNumHeader,
         int sheetNumberColumn,
         int dateColumn,
-        int documentCodeColumn)
+        int documentCodeColumn,
+        string? initialDocumentNumber = null)
     {
         var rows = new List<RawRow>();
         string? currentGroup = null;
         string? currentType = null;
         int? currentYear = null;
+        string? currentDocumentNumber = initialDocumentNumber;
 
         for (var rowNumber = headerRow + 1; rowNumber <= lastRow; rowNumber++)
         {
+            // Quét kiểm tra xem dòng có phải là dòng phân đoạn hồ sơ mới hoặc tiêu đề mục lục
+            var maxCol = Math.Min(12, sheet.LastColumnUsed()?.ColumnNumber() ?? 12);
+            for (var col = 1; col <= maxCol; col++)
+            {
+                var cellVal = sheet.Cell(rowNumber, col).GetString().Trim();
+                if (cellVal.Length > 0)
+                {
+                    var hsMatch = Regex.Match(cellVal, @"hồ\s*sơ\s*số[:\s]+([0-9a-zA-Z_\.\-\/]+)", RegexOptions.IgnoreCase);
+                    if (hsMatch.Success)
+                    {
+                        currentDocumentNumber = hsMatch.Groups[1].Value.Trim();
+                    }
+                }
+            }
+
+            var cell1 = NormalizeKey(sheet.Cell(rowNumber, 1).GetString());
+            var cell2 = NormalizeKey(sheet.Cell(rowNumber, 2).GetString());
+            var summaryCell = sheet.Cell(rowNumber, summaryColumn);
+            var text = summaryCell.GetString().Trim();
+            var normSummary = NormalizeKey(text);
+
+            if (cell1.Contains("muc luc van ban") || cell2.Contains("muc luc van ban")
+                || cell1.Contains("ho so so") || cell2.Contains("ho so so")
+                || normSummary.Contains("muc luc van ban"))
+            {
+                // Dòng tiêu đề mục lục hoặc dòng phân tách hồ sơ
+                continue;
+            }
+
             var numberLabel = sheet.Cell(rowNumber, numberColumn).GetString().Trim();
-            var documentNumber = sheet.Cell(rowNumber, documentNumberColumn).GetString().Trim();
+            var documentNumber = hasDedicatedDocNumHeader
+                ? sheet.Cell(rowNumber, documentNumberColumn).GetString().Trim()
+                : (currentDocumentNumber ?? string.Empty);
+
             var sheetNumber = ReadSheetNumber(sheet.Cell(rowNumber, sheetNumberColumn));
             var documentDate = ReadDateText(sheet.Cell(rowNumber, dateColumn));
             var documentCode = documentCodeColumn > 0
                 ? sheet.Cell(rowNumber, documentCodeColumn).GetString().Trim()
                 : string.Empty;
-            var summaryCell = sheet.Cell(rowNumber, summaryColumn);
-            var text = summaryCell.GetString().Trim();
             var hasFormula = summaryCell.HasFormula;
 
             if (hasFormula && text.Length == 0)
             {
                 text = "=" + summaryCell.FormulaA1;
+            }
+
+            // Bỏ qua dòng lặp lại tiêu đề cột (vd: "Số TT", "Tên loại và trích yếu")
+            if (LooksLikeColumnHeader(text) || LooksLikeColumnHeader(numberLabel))
+            {
+                continue;
             }
 
             if (numberLabel.Length == 0)
@@ -2139,7 +2544,13 @@ public sealed class SummaryToolService : ISummaryToolService
             or "so trang"
             or "ghi chu"
             or "so ky hieu"
-            or "stt";
+            or "stt"
+            or "so tt"
+            or "tac gia van ban"
+            or "ngay thang van ban"
+            || key.Contains("trich yeu noi dung")
+            || key.Contains("ten loai va trich yeu")
+            || key.Contains("muc luc van ban");
     }
 
     /// <summary>
@@ -2551,7 +2962,7 @@ public sealed class SummaryToolService : ISummaryToolService
         return false;
     }
 
-    private static (string Base, List<string> Items, bool HasList) ParseSummary(
+    private static (string Base, List<string> Items, bool HasList, bool HasKemTheo) ParseSummary(
         string text,
         IReadOnlyList<string> catalog)
     {
@@ -2559,16 +2970,17 @@ public sealed class SummaryToolService : ISummaryToolService
         var group = SplitTrailingGroup(trimmed);
         if (group is null)
         {
-            return (trimmed, new List<string>(), false);
+            return (trimmed, new List<string>(), false, false);
         }
 
+        var hasKemTheo = StartsWithKemTheo(group.Value.Inside);
         var items = SplitItems(group.Value.Inside);
         if (!LooksLikeDocumentList(items, catalog))
         {
-            return (trimmed, new List<string>(), false);
+            return (trimmed, new List<string>(), false, false);
         }
 
-        return (trimmed[..group.Value.OpenIndex].TrimEnd(), items, true);
+        return (trimmed[..group.Value.OpenIndex].TrimEnd(), items, true, hasKemTheo);
     }
 
     /// <summary>
@@ -2630,10 +3042,23 @@ public sealed class SummaryToolService : ISummaryToolService
         return (openIndex, inside);
     }
 
+    private static bool StartsWithKemTheo(string inside) =>
+        Regex.IsMatch(inside, @"^\s*kèm\s+theo(?:\s*[:\-])?(?:\s+|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string StripKemTheoPrefix(string text)
+    {
+        var collapsed = Regex.Replace(text.Trim(), @"\s+", " ");
+        return Regex.Replace(
+            collapsed,
+            @"^(?:kèm\s+theo(?:\s*[:\-])?(?:\s+|$))+",
+            string.Empty,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Trim();
+    }
+
     private static List<string> SplitItems(string inside) =>
-        inside
+        StripKemTheoPrefix(inside)
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Select(item => Regex.Replace(item, @"\s+", " "))
+            .Select(StripKemTheoPrefix)
             .Where(item => item.Length > 0)
             .ToList();
 
@@ -2700,10 +3125,14 @@ public sealed class SummaryToolService : ISummaryToolService
 
         var baseText = row.BaseSummary.TrimEnd();
         var list = string.Join(", ", items);
+        var useKemTheo = row.HasKemTheo
+            || IsNationalityRenunciation(baseText)
+            || IsNationalityRenunciation(row.OriginalSummary);
+        var parenContent = useKemTheo ? $"kèm theo {list}" : list;
 
         if (baseText.Length == 0)
         {
-            return "(" + list + ")";
+            return "(" + parenContent + ")";
         }
 
         // Giữ đúng kiểu nối của dòng gốc: có dòng đặt " (" và có dòng đặt "(".
@@ -2718,7 +3147,7 @@ public sealed class SummaryToolService : ISummaryToolService
             }
         }
 
-        return baseText + separator + "(" + list + ")";
+        return baseText + separator + "(" + parenContent + ")";
     }
 
     private static PrintRowsResult BuildPrintRows(
@@ -2756,7 +3185,8 @@ public sealed class SummaryToolService : ISummaryToolService
             if (plan.SummaryChanged
                 || plan.SheetNumberChanged
                 || plan.DocumentNumberChanged
-                || plan.NumberLabelChanged)
+                || plan.NumberLabelChanged
+                || plan.DocumentDateChanged)
             {
                 changedRows.Add(row.RowNumber);
             }
@@ -2771,7 +3201,7 @@ public sealed class SummaryToolService : ISummaryToolService
                 plan.NumberLabel ?? string.Empty,
                 plan.DocumentNumber ?? string.Empty,
                 plan.Summary,
-                row.DocumentDate,
+                plan.DocumentDate ?? row.DocumentDate,
                 row.DocumentCode,
                 SanitizeSheetNumberForPrint(plan.SheetNumber),
                 string.Empty,
@@ -2908,13 +3338,17 @@ public sealed class SummaryToolService : ISummaryToolService
         string summary;
         if (change?.SummaryText is not null)
         {
-            summary = change.SummaryText.Trim();
+            summary = Regex.Replace(
+                change.SummaryText.Trim(),
+                @"\(\s*(?:kèm\s+theo(?:\s*[:\-])?(?:\s+|$)){2,}",
+                "(kèm theo ",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         }
         else if (change is not null
                  && change.Items.Count == 0
-                 && (change.SheetNumber is not null || change.DocumentNumber is not null || change.NumberLabel is not null))
+                 && (change.SheetNumber is not null || change.DocumentNumber is not null || change.NumberLabel is not null || change.DocumentDate is not null))
         {
-            // Chỉ cập nhật số tờ: giữ nguyên trích yếu, tránh vô tình xoá danh mục giấy tờ.
+            // Chỉ cập nhật số tờ / ngày tháng: giữ nguyên trích yếu, tránh vô tình xoá danh mục giấy tờ.
             summary = row.OriginalSummary;
         }
         else if (change is not null)
@@ -2966,6 +3400,17 @@ public sealed class SummaryToolService : ISummaryToolService
                 StringComparison.Ordinal);
         }
 
+        var documentDate = row.DocumentDate;
+        var documentDateChanged = false;
+        if (change?.DocumentDate is not null)
+        {
+            documentDate = change.DocumentDate.Trim();
+            documentDateChanged = !string.Equals(
+                documentDate,
+                row.DocumentDate,
+                StringComparison.Ordinal);
+        }
+
         return new SummaryPlan(
             row,
             summary,
@@ -2976,14 +3421,16 @@ public sealed class SummaryToolService : ISummaryToolService
             documentNumber,
             documentNumberChanged,
             numberLabel,
-            numberLabelChanged);
+            numberLabelChanged,
+            documentDate,
+            documentDateChanged);
     }
 
     private static SummaryPreviewRow ToPreview(SummaryPlan plan) =>
         new(
             plan.Row.RowNumber,
             plan.Summary,
-            plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged,
+            plan.SummaryChanged || plan.SheetNumberChanged || plan.DocumentNumberChanged || plan.NumberLabelChanged || plan.DocumentDateChanged,
             plan.Row.OriginalSummary,
             plan.SheetNumber,
             plan.Row.SheetNumber,
@@ -2996,7 +3443,10 @@ public sealed class SummaryToolService : ISummaryToolService
             plan.Row.NumberLabel,
             plan.NumberLabelChanged,
             plan.Row.SheetName,
-            plan.Row.SourceRowNumber);
+            plan.Row.SourceRowNumber,
+            plan.DocumentDate,
+            plan.Row.DocumentDate,
+            plan.DocumentDateChanged);
 
     private static List<string> NormalizeItems(
         IReadOnlyList<string> requestedItems,
@@ -3016,7 +3466,7 @@ public sealed class SummaryToolService : ISummaryToolService
 
         foreach (var requested in requestedItems)
         {
-            var value = Regex.Replace(requested.Trim(), @"\s+", " ");
+            var value = StripKemTheoPrefix(requested);
             if (value.Length == 0)
             {
                 continue;
@@ -3113,7 +3563,8 @@ public sealed class SummaryToolService : ISummaryToolService
                 if (scope.NumberFrom.HasValue || scope.NumberTo.HasValue)
                 {
                     var list = query.ToList();
-                    query = SliceByNumberRangeTopToBottom(list, scope.NumberFrom, scope.NumberTo);
+                    var preferSeq = ShouldPreferSequentialNumber(list);
+                    query = SliceByNumberRangeTopToBottom(list, scope.NumberFrom, scope.NumberTo, preferSeq);
                 }
 
                 break;
@@ -3121,8 +3572,10 @@ public sealed class SummaryToolService : ISummaryToolService
             case SummaryNumberMode.Single:
                 if (scope.Number.HasValue)
                 {
-                    query = query.Where(row =>
-                        MatchesNumberRange(row, scope.Number, scope.Number));
+                    var list = query.ToList();
+                    var preferSeq = ShouldPreferSequentialNumber(list);
+                    query = list.Where(row =>
+                        MatchesNumberRange(row, scope.Number, scope.Number, preferSeq));
                 }
 
                 break;
@@ -3131,14 +3584,19 @@ public sealed class SummaryToolService : ISummaryToolService
         var result = query.ToList();
         if (scope.SortByNumber)
         {
+            var preferSeqSort = ShouldPreferSequentialNumber(result);
             result = scope.MissingSheetNumberFirst
                 ? result
                     .OrderBy(row => string.IsNullOrWhiteSpace(row.SheetNumber) ? 0 : 1)
-                    .ThenBy(row => ParseNumberLabel(row.DocumentNumber) ?? row.Number ?? int.MaxValue)
+                    .ThenBy(row => (preferSeqSort
+                        ? row.Number ?? ParseNumberLabel(row.NumberLabel)
+                        : ParseNumberLabel(row.DocumentNumber) ?? row.Number) ?? int.MaxValue)
                     .ThenBy(row => row.RowNumber)
                     .ToList()
                 : result
-                    .OrderBy(row => ParseNumberLabel(row.DocumentNumber) ?? row.Number ?? int.MaxValue)
+                    .OrderBy(row => (preferSeqSort
+                        ? row.Number ?? ParseNumberLabel(row.NumberLabel)
+                        : ParseNumberLabel(row.DocumentNumber) ?? row.Number) ?? int.MaxValue)
                     .ThenBy(row => row.RowNumber)
                     .ToList();
         }
@@ -3153,20 +3611,49 @@ public sealed class SummaryToolService : ISummaryToolService
         return result;
     }
 
-    private static int? GetRowRecordNumber(SummaryRow row)
+    /// <summary>
+    /// Mục lục văn bản (vd Thôi quốc tịch / Cải chính) thường ghi chung một "Hồ sơ số: 01" ở mọi dòng
+    /// trong khi cột Số TT tăng dần 01..99. Khi mọi dòng dùng chung một DocumentNumber thì lọc theo Số TT.
+    /// </summary>
+    private static bool ShouldPreferSequentialNumber(IReadOnlyList<SummaryRow> list)
     {
-        return ParseNumberLabel(row.DocumentNumber) ?? ParseNumberLabel(row.NumberLabel) ?? row.Number;
+        if (list.Count <= 1) return false;
+        var distinctDocNums = list
+            .Select(r => ParseNumberLabel(r.DocumentNumber))
+            .Where(n => n.HasValue)
+            .Select(n => n!.Value)
+            .Distinct()
+            .Take(2)
+            .Count();
+        if (distinctDocNums > 1) return false;
+
+        var distinctSeqNums = list
+            .Select(r => r.Number ?? ParseNumberLabel(r.NumberLabel))
+            .Where(n => n.HasValue)
+            .Select(n => n!.Value)
+            .Distinct()
+            .Take(2)
+            .Count();
+        return distinctSeqNums > 1;
     }
 
-    private static bool MatchesRowNumber(SummaryRow row, int target)
+    private static int? GetRowRecordNumber(SummaryRow row, bool preferSequential = false)
     {
-        return GetRowRecordNumber(row) == target;
+        return preferSequential
+            ? row.Number ?? ParseNumberLabel(row.NumberLabel) ?? ParseNumberLabel(row.DocumentNumber)
+            : ParseNumberLabel(row.DocumentNumber) ?? ParseNumberLabel(row.NumberLabel) ?? row.Number;
+    }
+
+    private static bool MatchesRowNumber(SummaryRow row, int target, bool preferSequential = false)
+    {
+        return GetRowRecordNumber(row, preferSequential) == target;
     }
 
     private static List<SummaryRow> SliceByNumberRangeTopToBottom(
         List<SummaryRow> list,
         int? fromNum,
-        int? toNum)
+        int? toNum,
+        bool preferSequential = false)
     {
         if (list.Count == 0) return list;
         if (!fromNum.HasValue && !toNum.HasValue) return list;
@@ -3174,7 +3661,7 @@ public sealed class SummaryToolService : ISummaryToolService
         int startIndex = 0;
         if (fromNum.HasValue)
         {
-            int idx = list.FindIndex(r => MatchesRowNumber(r, fromNum.Value));
+            int idx = list.FindIndex(r => MatchesRowNumber(r, fromNum.Value, preferSequential));
             if (idx >= 0)
             {
                 startIndex = idx;
@@ -3183,7 +3670,7 @@ public sealed class SummaryToolService : ISummaryToolService
             {
                 int fallbackIdx = list.FindIndex(r =>
                 {
-                    var n = GetRowRecordNumber(r);
+                    var n = GetRowRecordNumber(r, preferSequential);
                     return n.HasValue && n.Value >= fromNum.Value;
                 });
                 startIndex = fallbackIdx >= 0 ? fallbackIdx : 0;
@@ -3196,7 +3683,7 @@ public sealed class SummaryToolService : ISummaryToolService
             int foundIdx = -1;
             for (int i = startIndex; i < list.Count; i++)
             {
-                if (MatchesRowNumber(list[i], toNum.Value))
+                if (MatchesRowNumber(list[i], toNum.Value, preferSequential))
                 {
                     foundIdx = i;
                     break;
@@ -3209,7 +3696,7 @@ public sealed class SummaryToolService : ISummaryToolService
             }
             else
             {
-                int anyIdx = list.FindIndex(r => MatchesRowNumber(r, toNum.Value));
+                int anyIdx = list.FindIndex(r => MatchesRowNumber(r, toNum.Value, preferSequential));
                 if (anyIdx >= startIndex)
                 {
                     endIndex = anyIdx;
@@ -3218,7 +3705,7 @@ public sealed class SummaryToolService : ISummaryToolService
                 {
                     for (int i = startIndex; i < list.Count; i++)
                     {
-                        var n = GetRowRecordNumber(list[i]);
+                        var n = GetRowRecordNumber(list[i], preferSequential);
                         if (n.HasValue && n.Value >= toNum.Value)
                         {
                             endIndex = i;
@@ -3255,8 +3742,13 @@ public sealed class SummaryToolService : ISummaryToolService
     /// hoặc cột số thứ tự (thường là B). Nhờ vậy người dùng nhập số nhìn thấy
     /// trong Excel ở cột Hồ sơ số vẫn lọc được, kể cả khi cột B là số thứ tự khác.
     /// </summary>
-    private static bool MatchesNumberRange(SummaryRow row, int? from, int? to)
+    private static bool MatchesNumberRange(SummaryRow row, int? from, int? to, bool preferSequential = false)
     {
+        if (preferSequential)
+        {
+            return IsInNumberRange(row.Number ?? ParseNumberLabel(row.NumberLabel), from, to);
+        }
+
         return IsInNumberRange(ParseNumberLabel(row.DocumentNumber), from, to)
                || IsInNumberRange(row.Number, from, to);
     }
@@ -3469,5 +3961,7 @@ public sealed class SummaryToolService : ISummaryToolService
         string? DocumentNumber = null,
         bool DocumentNumberChanged = false,
         string? NumberLabel = null,
-        bool NumberLabelChanged = false);
+        bool NumberLabelChanged = false,
+        string? DocumentDate = null,
+        bool DocumentDateChanged = false);
 }

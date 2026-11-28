@@ -52,7 +52,9 @@ public sealed record SummaryRowResponse(
     string NormalizedSummary = "",
     string NormalizedBaseSummary = "",
     string Sheet = "",
-    int SourceRowNumber = 0);
+    int SourceRowNumber = 0,
+    string DocumentDate = "",
+    bool HasKemTheo = false);
 
 public sealed record SummaryRowsResponse(
     IReadOnlyList<SummaryRowResponse> Items,
@@ -72,7 +74,8 @@ public sealed record SummaryChangeRequest(
     string? SummaryText = null,
     string? SheetNumber = null,
     string? DocumentNumber = null,
-    string? NumberLabel = null);
+    string? NumberLabel = null,
+    string? DocumentDate = null);
 
 public sealed record SummaryPreviewRequest(
     IReadOnlyList<SummaryChangeRequest> Changes,
@@ -94,7 +97,28 @@ public sealed record SummaryPreviewRowResponse(
     string? OriginalNumberLabel = null,
     bool NumberLabelChanged = false,
     string Sheet = "",
-    int SourceRowNumber = 0);
+    int SourceRowNumber = 0,
+    string? DocumentDate = null,
+    string? OriginalDocumentDate = null,
+    bool DocumentDateChanged = false);
+
+public sealed record SummaryGenerateRenunciationRequest(
+    int RowCount = 20,
+    int? Year = null,
+    string? DefaultDate = null,
+    string? DossierNumber = null,
+    string? Prefix = null,
+    string? Honorific = null,
+    string? Author = null,
+    IReadOnlyList<string>? DefaultItems = null,
+    IReadOnlyList<string>? SeedNames = null,
+    bool IncludeSampleData = false,
+    bool? MakeActive = null);
+
+public sealed record SummaryImportGoogleSheetRequest(
+    string Url,
+    string? SheetName = null,
+    bool? MakeActive = null);
 
 public sealed record SummaryExportRequest(
     IReadOnlyList<SummaryChangeRequest> Changes,

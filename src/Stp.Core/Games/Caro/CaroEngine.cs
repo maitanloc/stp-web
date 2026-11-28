@@ -1,83 +1,103 @@
 namespace Stp.Core.Games.Caro;
 
 /// <summary>
-/// Engine quản lý toàn bộ bàn cờ Caro 15x15, phán đoán 5 quân thắng cuộc và AI 3 cấp độ.
-/// Độc lập hoàn toàn với UI, hỗ trợ kiểm thử Unit Test.
+/// Engine quản lý logic bàn cờ Caro 15x15 (Gomoku).
+/// Logic thuần C#, độc lập UI, dùng chung giữa client và server SignalR, hỗ trợ kiểm thử Unit Test.
 /// </summary>
 public sealed class CaroEngine
 {
     public const int BoardSize = 15;
+    public const int TotalCells = BoardSize * BoardSize; // 225 ô
+
     private readonly char[,] _board = new char[BoardSize, BoardSize];
     private readonly List<CaroMove> _history = new();
-    private readonly Random _random;
 
+    public CaroRuleOptions Rules { get; set; }
     public char CurrentTurn { get; private set; } = 'X';
     public CaroGameMode Mode { get; set; } = CaroGameMode.VsAi;
     public CaroAiLevel AiLevel { get; set; } = CaroAiLevel.Medium;
     public bool IsThinking { get; set; }
     public bool IsGameOver { get; private set; }
+    public bool IsDraw { get; private set; }
     public CaroWinResult? WinResult { get; private set; }
-    public CaroMove? LastMove => _history.Count > 0 ? _history.Last() : null;
+    public char? Winner => WinResult?.Winner;
+    public CaroMove? LastMove => _history.Count > 0 ? _history[^1] : null;
     public IReadOnlyList<CaroMove> History => _history.AsReadOnly();
 
     public char this[int r, int c] => _board[r, c];
 
-    public CaroEngine(Random? random = null)
+    public CaroEngine(CaroRuleOptions? rules = null)
     {
-        _random = random ?? Random.Shared;
+        Rules = rules ?? new CaroRuleOptions();
         Reset();
     }
 
+    /// <summary>
+    /// Khởi tạo lại toàn bộ bàn cờ rỗng, X đi trước.
+    /// </summary>
     public void Reset()
     {
         for (int r = 0; r < BoardSize; r++)
+        {
             for (int c = 0; c < BoardSize; c++)
+            {
                 _board[r, c] = ' ';
+            }
+        }
 
         _history.Clear();
         CurrentTurn = 'X';
         IsGameOver = false;
+        IsDraw = false;
         WinResult = null;
         IsThinking = false;
     }
 
-    public bool MakeMove(int r, int c) => PlacePiece(r, c);
-
-    public (int R, int C)? MakeAiMove()
-    {
-        if (IsGameOver) return null;
-        var (r, c) = ComputeBestAiMove();
-        PlacePiece(r, c);
-        return (r, c);
-    }
-
     /// <summary>
-    /// Đặt quân cờ tại toạ độ (r, c).
+    /// Kiểm tra nước đi (r, c) có hợp lệ cho người chơi 'player' không.
     /// </summary>
-    public bool PlacePiece(int r, int c)
+    public bool IsLegal(int r, int c, char player)
     {
         if (IsGameOver || IsThinking) return false;
         if (r < 0 || r >= BoardSize || c < 0 || c >= BoardSize) return false;
         if (_board[r, c] != ' ') return false;
+        if (player != 'X' && player != 'O') return false;
+        if (CurrentTurn != player) return false;
+        return true;
+    }
 
-        char piece = CurrentTurn;
-        _board[r, c] = piece;
-        var move = new CaroMove(r, c, piece);
+    /// <summary>
+    /// Kiểm tra nước đi (r, c) có hợp lệ cho người chơi hiện tại không.
+    /// </summary>
+    public bool IsLegal(int r, int c) => IsLegal(r, c, CurrentTurn);
+
+    /// <summary>
+    /// Đặt quân cờ tại tọa độ (r, c) với người chơi xác định.
+    /// </summary>
+    public bool Place(int r, int c, char player)
+    {
+        if (!IsLegal(r, c, player)) return false;
+
+        _board[r, c] = player;
+        var move = new CaroMove(r, c, player);
         _history.Add(move);
 
-        // Kiểm tra xem nước đi này có tạo chuỗi 5 quân liên tiếp không
+        // Kiểm tra chiến thắng
         var win = CheckWinAt(r, c);
         if (win != null)
         {
             WinResult = win;
             IsGameOver = true;
+            IsDraw = false;
             return true;
         }
 
-        // Kiểm tra bàn cờ đã đầy (Hòa)
-        if (_history.Count >= BoardSize * BoardSize)
+        // Kiểm tra hòa khi hết ô
+        if (_history.Count >= TotalCells)
         {
             IsGameOver = true;
+            IsDraw = true;
+            WinResult = null;
             return true;
         }
 
@@ -87,262 +107,138 @@ public sealed class CaroEngine
     }
 
     /// <summary>
-    /// Đi lại (Undo). Trong chế độ đánh với máy, hoàn tác cả nước của máy lẫn người chơi (2 nước).
+    /// Đặt quân cờ cho người chơi có lượt hiện tại.
+    /// </summary>
+    public bool Place(int r, int c) => Place(r, c, CurrentTurn);
+
+    /// <summary>
+    /// Bí danh (Alias) cho Place(r, c).
+    /// </summary>
+    public bool MakeMove(int r, int c) => Place(r, c);
+
+    /// <summary>
+    /// Bí danh (Alias) cho Place(r, c, player).
+    /// </summary>
+    public bool MakeMove(int r, int c, char player) => Place(r, c, player);
+
+    /// <summary>
+    /// Hoàn tác nước đi (Undo).
     /// </summary>
     public bool Undo()
     {
         if (_history.Count == 0 || IsThinking) return false;
 
-        int movesToUndo = (Mode == CaroGameMode.VsAi && _history.Count >= 2) ? 2 : 1;
-        for (int i = 0; i < movesToUndo; i++)
-        {
-            if (_history.Count == 0) break;
-            var last = _history[^1];
-            _board[last.R, last.C] = ' ';
-            _history.RemoveAt(_history.Count - 1);
-        }
+        var last = _history[^1];
+        _board[last.R, last.C] = ' ';
+        _history.RemoveAt(_history.Count - 1);
 
-        CurrentTurn = _history.Count % 2 == 0 ? 'X' : 'O';
+        CurrentTurn = last.Player;
         IsGameOver = false;
+        IsDraw = false;
         WinResult = null;
         return true;
     }
 
     /// <summary>
-    /// Tính toán nước đi của AI theo 3 mức độ (Easy, Medium, Hard).
+    /// Kiểm tra 5 quân liên tiếp tại nước vừa đánh theo 4 hướng (ngang, dọc, 2 chéo).
+    /// Hỗ trợ quy tắc chặn 2 đầu nếu bật Rules.BlockBothEnds.
     /// </summary>
-    public (int R, int C) ComputeBestAiMove()
+    public CaroWinResult? CheckWinAt(int lastR, int lastC)
     {
-        var candidates = GetCandidateMoves(2);
-        if (candidates.Count == 0)
-        {
-            return (BoardSize / 2, BoardSize / 2); // Đi tâm bàn cờ
-        }
+        if (lastR < 0 || lastR >= BoardSize || lastC < 0 || lastC >= BoardSize) return null;
+        char piece = _board[lastR, lastC];
+        if (piece == ' ') return null;
 
-        return AiLevel switch
-        {
-            CaroAiLevel.Easy => ComputeEasyMove(candidates),
-            CaroAiLevel.Medium => ComputeHeuristicMove(candidates),
-            CaroAiLevel.Hard => ComputeMinimaxMove(candidates, depth: 2),
-            _ => ComputeHeuristicMove(candidates)
-        };
-    }
-
-    private (int R, int C) ComputeEasyMove(List<(int R, int C)> candidates)
-    {
-        // Chọn ngẫu nhiên trong vùng lân cận các quân đã có
-        return candidates[_random.Next(candidates.Count)];
-    }
-
-    /// <summary>
-    /// AI mức Vừa: chấm điểm heuristic theo các mẫu cờ tấn công và phòng ngự.
-    /// </summary>
-    private (int R, int C) ComputeHeuristicMove(List<(int R, int C)> candidates)
-    {
-        (int R, int C) bestMove = candidates[0];
-        long maxScore = long.MinValue;
-
-        foreach (var (r, c) in candidates)
-        {
-            long attackScore = EvaluateCellPatterns(r, c, 'O');
-            long defenseScore = EvaluateCellPatterns(r, c, 'X');
-
-            // Tổng hợp điểm: ưu tiên tấn công dứt điểm hoặc chặn nước nguy hiểm của đối thủ
-            long totalScore = attackScore * 12 / 10 + defenseScore;
-
-            if (totalScore > maxScore)
-            {
-                maxScore = totalScore;
-                bestMove = (r, c);
-            }
-        }
-
-        return bestMove;
-    }
-
-    /// <summary>
-    /// AI mức Khó: Minimax kết hợp cắt tỉa Alpha-Beta trên tập nước đi triển vọng.
-    /// </summary>
-    private (int R, int C) ComputeMinimaxMove(List<(int R, int C)> candidates, int depth)
-    {
-        // 1. Kiểm tra nếu AI thắng ngay lập tức
-        foreach (var (r, c) in candidates)
-        {
-            _board[r, c] = 'O';
-            if (CheckWinAt(r, c) != null)
-            {
-                _board[r, c] = ' ';
-                return (r, c);
-            }
-            _board[r, c] = ' ';
-        }
-
-        // 2. Kiểm tra nếu đối thủ chuẩn bị thắng -> chặn ngay lập tức
-        foreach (var (r, c) in candidates)
-        {
-            _board[r, c] = 'X';
-            if (CheckWinAt(r, c) != null)
-            {
-                _board[r, c] = ' ';
-                return (r, c);
-            }
-            _board[r, c] = ' ';
-        }
-
-        // 3. Sắp xếp sơ bộ các ứng viên bằng heuristic để tăng hiệu quả cắt tỉa Alpha-Beta
-        var scoredCandidates = candidates
-            .Select(pos => new { Pos = pos, Score = EvaluateCellPatterns(pos.R, pos.C, 'O') + EvaluateCellPatterns(pos.R, pos.C, 'X') })
-            .OrderByDescending(x => x.Score)
-            .Take(12) // Giới hạn 12 nước đi tốt nhất để tính sâu
-            .Select(x => x.Pos)
-            .ToList();
-
-        (int R, int C) bestMove = scoredCandidates[0];
-        long alpha = long.MinValue;
-        long beta = long.MaxValue;
-
-        foreach (var (r, c) in scoredCandidates)
-        {
-            _board[r, c] = 'O';
-            long val = Minimax(depth - 1, false, alpha, beta);
-            _board[r, c] = ' ';
-
-            if (val > alpha)
-            {
-                alpha = val;
-                bestMove = (r, c);
-            }
-        }
-
-        return bestMove;
-    }
-
-    private long Minimax(int depth, bool isMaximizing, long alpha, long beta)
-    {
-        if (depth == 0)
-        {
-            return EvaluateWholeBoard();
-        }
-
-        var candidates = GetCandidateMoves(1).Take(8).ToList();
-        if (candidates.Count == 0) return 0;
-
-        char piece = isMaximizing ? 'O' : 'X';
-
-        if (isMaximizing)
-        {
-            long maxEval = long.MinValue;
-            foreach (var (r, c) in candidates)
-            {
-                _board[r, c] = piece;
-                if (CheckWinAt(r, c) != null)
-                {
-                    _board[r, c] = ' ';
-                    return 1_000_000 + depth;
-                }
-
-                long eval = Minimax(depth - 1, false, alpha, beta);
-                _board[r, c] = ' ';
-                maxEval = Math.Max(maxEval, eval);
-                alpha = Math.Max(alpha, eval);
-                if (beta <= alpha) break;
-            }
-            return maxEval;
-        }
-        else
-        {
-            long minEval = long.MaxValue;
-            foreach (var (r, c) in candidates)
-            {
-                _board[r, c] = piece;
-                if (CheckWinAt(r, c) != null)
-                {
-                    _board[r, c] = ' ';
-                    return -1_000_000 - depth;
-                }
-
-                long eval = Minimax(depth - 1, true, alpha, beta);
-                _board[r, c] = ' ';
-                minEval = Math.Min(minEval, eval);
-                beta = Math.Min(beta, eval);
-                if (beta <= alpha) break;
-            }
-            return minEval;
-        }
-    }
-
-    private long EvaluateWholeBoard()
-    {
-        long score = 0;
-        for (int r = 0; r < BoardSize; r++)
-        {
-            for (int c = 0; c < BoardSize; c++)
-            {
-                if (_board[r, c] == 'O') score += EvaluateCellPatterns(r, c, 'O');
-                else if (_board[r, c] == 'X') score -= EvaluateCellPatterns(r, c, 'X');
-            }
-        }
-        return score;
-    }
-
-    private long EvaluateCellPatterns(int r, int c, char piece)
-    {
-        long score = 0;
+        char oppPiece = piece == 'X' ? 'O' : 'X';
         int[][] directions = [ [0, 1], [1, 0], [1, 1], [1, -1] ];
 
         foreach (var dir in directions)
         {
-            int count = 1;
-            int openEnds = 0;
+            var line = new List<CaroPoint> { new(lastR, lastC) };
 
-            // Kiểm tra hướng tiến
-            int step = 1;
+            // Tiến
+            int stepF = 1;
             while (true)
             {
-                int nr = r + dir[0] * step;
-                int nc = c + dir[1] * step;
-                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize) break;
-                if (_board[nr, nc] == piece) count++;
-                else
-                {
-                    if (_board[nr, nc] == ' ') openEnds++;
-                    break;
-                }
-                step++;
+                int nr = lastR + dir[0] * stepF;
+                int nc = lastC + dir[1] * stepF;
+                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize || _board[nr, nc] != piece) break;
+                line.Add(new CaroPoint(nr, nc));
+                stepF++;
             }
 
-            // Kiểm tra hướng lùi
-            step = 1;
+            // Lùi
+            int stepB = 1;
             while (true)
             {
-                int nr = r - dir[0] * step;
-                int nc = c - dir[1] * step;
-                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize) break;
-                if (_board[nr, nc] == piece) count++;
-                else
-                {
-                    if (_board[nr, nc] == ' ') openEnds++;
-                    break;
-                }
-                step++;
+                int nr = lastR - dir[0] * stepB;
+                int nc = lastC - dir[1] * stepB;
+                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize || _board[nr, nc] != piece) break;
+                line.Add(new CaroPoint(nr, nc));
+                stepB++;
             }
 
-            // Chấm điểm mẫu
-            if (count >= 5) score += 500_000;
-            else if (count == 4) score += openEnds == 2 ? 50_000 : (openEnds == 1 ? 5_000 : 0);
-            else if (count == 3) score += openEnds == 2 ? 3_000 : (openEnds == 1 ? 500 : 0);
-            else if (count == 2) score += openEnds == 2 ? 300 : (openEnds == 1 ? 50 : 0);
+            if (line.Count >= 5)
+            {
+                // Kiểm tra luật chặn 2 đầu nếu được kích hoạt
+                if (Rules.BlockBothEnds)
+                {
+                    // Ô đầu tiến
+                    int headR = lastR + dir[0] * stepF;
+                    int headC = lastC + dir[1] * stepF;
+                    bool headBlocked = (headR >= 0 && headR < BoardSize && headC >= 0 && headC < BoardSize)
+                        ? _board[headR, headC] == oppPiece
+                        : false; // Chạm mép bàn cờ không coi là đối phương chặn
+
+                    // Ô đầu lùi
+                    int tailR = lastR - dir[0] * stepB;
+                    int tailC = lastC - dir[1] * stepB;
+                    bool tailBlocked = (tailR >= 0 && tailR < BoardSize && tailC >= 0 && tailC < BoardSize)
+                        ? _board[tailR, tailC] == oppPiece
+                        : false;
+
+                    // Nếu bị chặn cả 2 đầu bởi quân đối phương -> không tính thắng
+                    if (headBlocked && tailBlocked)
+                    {
+                        continue;
+                    }
+                }
+
+                // Sắp xếp tọa độ các ô thắng theo thứ tự liên tục
+                var sorted = line.OrderBy(p => p.R).ThenBy(p => p.C).ToList();
+                return new CaroWinResult(true, piece, sorted);
+            }
         }
 
-        return score;
+        return null;
     }
 
     /// <summary>
-    /// Tìm danh sách các ô trống nằm trong bán kính radius quanh các quân cờ đã có.
+    /// Thử giả lập đặt quân tại (r, c) và kiểm tra có tạo chuỗi thắng không (phục vụ AI).
     /// </summary>
-    public List<(int R, int C)> GetCandidateMoves(int radius = 2)
+    public bool SimulateWin(int r, int c, char piece)
     {
-        var candidates = new HashSet<(int R, int C)>();
+        if (r < 0 || r >= BoardSize || c < 0 || c >= BoardSize || _board[r, c] != ' ') return false;
+        _board[r, c] = piece;
+        var win = CheckWinAt(r, c);
+        _board[r, c] = ' ';
+        return win != null;
+    }
+
+    /// <summary>
+    /// Gán trực tiếp ô cờ (dùng cho Unit Test và Minimax simulation).
+    /// </summary>
+    public void SetCellDirect(int r, int c, char piece)
+    {
+        _board[r, c] = piece;
+    }
+
+    /// <summary>
+    /// Lấy danh sách các ô trống nằm trong bán kính radius quanh các quân cờ đã có.
+    /// </summary>
+    public List<CaroPoint> GetCandidateMoves(int radius = 2)
+    {
+        var candidates = new HashSet<CaroPoint>();
         bool hasPieces = false;
 
         for (int r = 0; r < BoardSize; r++)
@@ -360,7 +256,7 @@ public sealed class CaroEngine
                             int nc = c + dc;
                             if (nr >= 0 && nr < BoardSize && nc >= 0 && nc < BoardSize && _board[nr, nc] == ' ')
                             {
-                                candidates.Add((nr, nc));
+                                candidates.Add(new CaroPoint(nr, nc));
                             }
                         }
                     }
@@ -370,63 +266,130 @@ public sealed class CaroEngine
 
         if (!hasPieces)
         {
-            return new List<(int R, int C)> { (BoardSize / 2, BoardSize / 2) };
+            return new List<CaroPoint> { new(BoardSize / 2, BoardSize / 2) };
         }
 
         return candidates.ToList();
     }
 
     /// <summary>
-    /// Kiểm tra chiến thắng: tìm 5 quân liên tiếp theo 4 hướng (ngang, dọc, 2 đường chéo).
+    /// Sao chép sâu (Deep Clone) trạng thái bàn cờ hiện tại.
     /// </summary>
-    public CaroWinResult? CheckWinAt(int lastR, int lastC)
+    public CaroEngine Clone()
     {
-        if (lastR < 0 || lastR >= BoardSize || lastC < 0 || lastC >= BoardSize) return null;
-        char piece = _board[lastR, lastC];
-        if (piece == ' ') return null;
-
-        int[][] directions = [ [0, 1], [1, 0], [1, 1], [1, -1] ];
-
-        foreach (var dir in directions)
+        var clone = new CaroEngine(new CaroRuleOptions(Rules.BlockBothEnds, Rules.AllowOverline))
         {
-            var line = new List<(int R, int C)> { (lastR, lastC) };
+            CurrentTurn = CurrentTurn,
+            Mode = Mode,
+            AiLevel = AiLevel,
+            IsThinking = IsThinking,
+            IsGameOver = IsGameOver,
+            IsDraw = IsDraw,
+            WinResult = WinResult
+        };
 
-            // Tiến
-            int step = 1;
-            while (true)
+        for (int r = 0; r < BoardSize; r++)
+        {
+            for (int c = 0; c < BoardSize; c++)
             {
-                int nr = lastR + dir[0] * step;
-                int nc = lastC + dir[1] * step;
-                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize || _board[nr, nc] != piece) break;
-                line.Add((nr, nc));
-                step++;
-            }
-
-            // Lùi
-            step = 1;
-            while (true)
-            {
-                int nr = lastR - dir[0] * step;
-                int nc = lastC - dir[1] * step;
-                if (nr < 0 || nr >= BoardSize || nc < 0 || nc >= BoardSize || _board[nr, nc] != piece) break;
-                line.Add((nr, nc));
-                step++;
-            }
-
-            if (line.Count >= 5)
-            {
-                return new CaroWinResult(true, piece, line.OrderBy(p => p.R).ThenBy(p => p.C).ToList());
+                clone._board[r, c] = _board[r, c];
             }
         }
 
-        return null;
+        foreach (var m in _history)
+        {
+            clone._history.Add(new CaroMove(m.R, m.C, m.Player));
+        }
+
+        return clone;
     }
 
-    public void SetBoardForTesting(char[,] customBoard)
+    /// <summary>
+    /// Tuần tự hóa trạng thái bàn cờ thành chuỗi gọn 225 ký tự (' ', 'X', 'O').
+    /// </summary>
+    public string Serialize()
     {
-        Array.Copy(customBoard, _board, customBoard.Length);
+        var chars = new char[TotalCells];
+        int idx = 0;
+        for (int r = 0; r < BoardSize; r++)
+        {
+            for (int c = 0; c < BoardSize; c++)
+            {
+                chars[idx++] = _board[r, c];
+            }
+        }
+        return new string(chars);
     }
 
+    /// <summary>
+    /// Khôi phục trạng thái từ chuỗi 225 ký tự.
+    /// </summary>
+    public void Deserialize(string serializedState)
+    {
+        if (string.IsNullOrEmpty(serializedState) || serializedState.Length < TotalCells)
+        {
+            throw new ArgumentException($"Chuỗi serialize phải có độ dài ít nhất {TotalCells} ký tự", nameof(serializedState));
+        }
+
+        Reset();
+        int countX = 0;
+        int countO = 0;
+        int idx = 0;
+
+        for (int r = 0; r < BoardSize; r++)
+        {
+            for (int c = 0; c < BoardSize; c++)
+            {
+                char ch = serializedState[idx++];
+                if (ch == 'X')
+                {
+                    _board[r, c] = 'X';
+                    countX++;
+                }
+                else if (ch == 'O')
+                {
+                    _board[r, c] = 'O';
+                    countO++;
+                }
+                else
+                {
+                    _board[r, c] = ' ';
+                }
+            }
+        }
+
+        // Lượt đi tiếp theo dựa trên số lượng quân đã đặt
+        CurrentTurn = countX > countO ? 'O' : 'X';
+
+        // Kiểm tra xem trạng thái nạp vào đã có ai thắng hay chưa
+        for (int r = 0; r < BoardSize; r++)
+        {
+            for (int c = 0; c < BoardSize; c++)
+            {
+                if (_board[r, c] != ' ')
+                {
+                    var win = CheckWinAt(r, c);
+                    if (win != null)
+                    {
+                        WinResult = win;
+                        IsGameOver = true;
+                        IsDraw = false;
+                        return;
+                    }
+                }
+            }
+        }
+
+        if (countX + countO >= TotalCells)
+        {
+            IsGameOver = true;
+            IsDraw = true;
+        }
+    }
+
+    /// <summary>
+    /// Xuất DTO truyền sang JavaScript Renderer.
+    /// </summary>
     public object ToDto()
     {
         var boardList = new string[BoardSize];
@@ -446,6 +409,7 @@ public sealed class CaroEngine
             aiLevel = AiLevel.ToString(),
             isThinking = IsThinking,
             isGameOver = IsGameOver,
+            isDraw = IsDraw,
             hasWon = WinResult?.HasWon ?? false,
             winner = WinResult?.Winner.ToString(),
             winningLine = WinResult?.WinningLine?.Select(p => new { r = p.R, c = p.C }).ToArray(),
@@ -453,16 +417,4 @@ public sealed class CaroEngine
             moveCount = _history.Count
         };
     }
-
-    public CaroSnapshot GetSnapshot() => new(
-        (char[,])_board.Clone(),
-        CurrentTurn,
-        Mode,
-        AiLevel,
-        IsThinking,
-        IsGameOver,
-        WinResult,
-        LastMove,
-        _history.Count
-    );
 }

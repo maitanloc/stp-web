@@ -123,6 +123,7 @@ export interface SummaryCellChangedEvent {
   sheetNumber: string | null
   documentNumber: string | null
   numberLabel: string | null
+  documentDate?: string | null
   actor: string
   timestamp: string
 }

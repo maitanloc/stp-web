@@ -1,17 +1,19 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
+using Stp.Core.Games.Caro;
+using Stp.Core.Games.Caro.Online;
 
 namespace Stp.Api.Hubs;
 
 /// <summary>
 /// Hub SignalR phục vụ chế độ đánh Caro Online thời gian thực giữa anh em đồng nghiệp công sở.
+/// Server là nguồn sự thật (Authoritative Server).
 /// </summary>
 public sealed class CaroHub : Hub
 {
-    // Quản lý các phòng chơi đang hoạt động trên bộ nhớ máy chủ
-    private static readonly ConcurrentDictionary<string, CaroOnlineRoom> Rooms = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, CaroRoom> Rooms = new(StringComparer.OrdinalIgnoreCase);
 
-    public record RoomSummary(string RoomCode, string HostName, int PlayerCount, DateTime CreatedAt);
+    public record RoomSummary(string RoomId, string HostName, int PlayerCount, DateTime CreatedAtUtc);
 
     /// <summary>
     /// Lấy danh sách các phòng đang chờ người chơi tham gia.
@@ -19,10 +21,10 @@ public sealed class CaroHub : Hub
     public Task<List<RoomSummary>> GetWaitingRooms()
     {
         var list = Rooms.Values
-            .Where(r => r.GuestConnectionId == null)
-            .Select(r => new RoomSummary(r.RoomCode, r.HostName, 1, r.CreatedAt))
-            .OrderByDescending(r => r.CreatedAt)
-            .Take(10)
+            .Where(r => r.GuestConnectionId == null && !r.Engine.IsGameOver)
+            .Select(r => new RoomSummary(r.RoomId, r.HostUserName, 1, r.CreatedAtUtc))
+            .OrderByDescending(r => r.CreatedAtUtc)
+            .Take(12)
             .ToList();
         return Task.FromResult(list);
     }
@@ -32,89 +34,178 @@ public sealed class CaroHub : Hub
     /// </summary>
     public async Task<string> CreateRoom(string playerName)
     {
-        var roomCode = GenerateRoomCode();
-        var room = new CaroOnlineRoom
-        {
-            RoomCode = roomCode,
-            HostConnectionId = Context.ConnectionId,
-            HostName = string.IsNullOrWhiteSpace(playerName) ? "Người chơi X" : playerName.Trim(),
-            CurrentTurn = 'X'
-        };
+        var roomId = GenerateRoomId();
+        var hostName = string.IsNullOrWhiteSpace(playerName) ? "Người chơi X" : playerName.Trim();
+        var room = new CaroRoom(roomId, Context.ConnectionId, hostName);
 
-        Rooms[roomCode] = room;
-        await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
-        return roomCode;
+        Rooms[roomId] = room;
+        await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+        return roomId;
     }
 
     /// <summary>
-    /// Tham gia vào một phòng chơi đã có.
+    /// Tham gia vào một phòng chơi đã có (đối thủ hoặc khán giả xem).
     /// </summary>
-    public async Task<bool> JoinRoom(string roomCode, string playerName)
+    public async Task<bool> JoinRoom(string roomId, string playerName)
     {
-        if (Rooms.TryGetValue(roomCode, out var room) && room.GuestConnectionId == null)
+        if (Rooms.TryGetValue(roomId, out var room))
         {
-            room.GuestConnectionId = Context.ConnectionId;
-            room.GuestName = string.IsNullOrWhiteSpace(playerName) ? "Người chơi O" : playerName.Trim();
+            var cleanName = string.IsNullOrWhiteSpace(playerName) ? "Người chơi" : playerName.Trim();
 
-            await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
-
-            // Báo cho cả 2 bên trận đấu đã bắt đầu
-            await Clients.Group(roomCode).SendAsync("GameStarted", new
+            if (room.GuestConnectionId == null)
             {
-                room.RoomCode,
-                room.HostName,
-                room.GuestName,
-                YourPiece = Context.ConnectionId == room.HostConnectionId ? "X" : "O"
-            });
-            return true;
+                room.GuestConnectionId = Context.ConnectionId;
+                room.GuestUserName = cleanName;
+                await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+
+                // Báo cho cả 2 bên trận đấu đã bắt đầu
+                await Clients.Group(roomId).SendAsync("GameStarted", new
+                {
+                    room.RoomId,
+                    HostName = room.HostUserName,
+                    GuestName = room.GuestUserName,
+                    YourPiece = Context.ConnectionId == room.HostConnectionId ? "X" : "O",
+                    Turn = room.Engine.CurrentTurn.ToString()
+                });
+                return true;
+            }
+            else
+            {
+                // Khán giả (Spectator)
+                room.Spectators[Context.ConnectionId] = cleanName;
+                await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+                await Clients.Caller.SendAsync("SpectatorJoined", new
+                {
+                    room.RoomId,
+                    HostName = room.HostUserName,
+                    GuestName = room.GuestUserName,
+                    Board = room.Engine.Serialize(),
+                    Turn = room.Engine.CurrentTurn.ToString(),
+                    IsGameOver = room.Engine.IsGameOver
+                });
+                return true;
+            }
         }
         return false;
     }
 
     /// <summary>
     /// Người chơi thực hiện nước đi trên bàn cờ.
+    /// Server kiểm tra lượt, tọa độ, ô trống và tính toán thắng/thua/hòa.
     /// </summary>
-    public async Task MakeMove(string roomCode, int r, int c)
+    public async Task MakeMove(string roomId, int r, int c)
     {
-        if (!Rooms.TryGetValue(roomCode, out var room)) return;
+        if (!Rooms.TryGetValue(roomId, out var room)) return;
 
-        char playerPiece = Context.ConnectionId == room.HostConnectionId ? 'X' : 'O';
-        if (room.CurrentTurn != playerPiece) return;
-        if (r < 0 || r >= 15 || c < 0 || c >= 15) return;
-        if (room.Board[r, c] != ' ') return;
+        char playerPiece = room.GetPlayerPiece(Context.ConnectionId);
+        if (playerPiece == ' ') return; // Không phải người chơi trong ván
 
-        room.Board[r, c] = playerPiece;
-        room.CurrentTurn = playerPiece == 'X' ? 'O' : 'X';
+        var validation = CaroMoveValidator.Validate(room.Engine, r, c, playerPiece);
+        if (!validation.IsValid)
+        {
+            await Clients.Caller.SendAsync("MoveRejected", validation.Message);
+            return;
+        }
 
-        // Gửi nước đi tới cả 2 người chơi trong phòng
-        await Clients.Group(roomCode).SendAsync("MoveReceived", r, c, playerPiece.ToString());
+        // Đặt quân qua Engine
+        bool placed = room.Engine.Place(r, c, playerPiece);
+        if (!placed) return;
+
+        room.TurnStartUtc = DateTime.UtcNow;
+        room.LastActivityUtc = DateTime.UtcNow;
+
+        var winResult = room.Engine.WinResult;
+        var winLineCoords = winResult?.WinningLine?.Select(p => new { r = p.R, c = p.C }).ToList();
+
+        // Gửi nước đi hợp lệ tới toàn bộ người trong phòng (người chơi + khán giả)
+        await Clients.Group(roomId).SendAsync("MovePlaced", new
+        {
+            r,
+            c,
+            player = playerPiece.ToString(),
+            nextTurn = room.Engine.CurrentTurn.ToString(),
+            isGameOver = room.Engine.IsGameOver,
+            isDraw = room.Engine.IsDraw,
+            winner = room.Engine.Winner?.ToString(),
+            winningLine = winLineCoords
+        });
+    }
+
+    /// <summary>
+    /// Gửi biểu cảm nhanh bằng emoji pixel (Bộ 8-10 emoji công sở vui nhộn).
+    /// </summary>
+    public async Task SendQuickEmoji(string roomId, string emojiId)
+    {
+        if (Rooms.TryGetValue(roomId, out var room))
+        {
+            var senderPiece = room.GetPlayerPiece(Context.ConnectionId);
+            await Clients.Group(roomId).SendAsync("EmojiReceived", new
+            {
+                emojiId,
+                senderPiece = senderPiece.ToString(),
+                senderName = senderPiece == 'X' ? room.HostUserName : (senderPiece == 'O' ? room.GuestUserName : "Khán giả")
+            });
+        }
+    }
+
+    /// <summary>
+    /// Đầu hàng ván đấu.
+    /// </summary>
+    public async Task Surrender(string roomId)
+    {
+        if (Rooms.TryGetValue(roomId, out var room) && !room.Engine.IsGameOver)
+        {
+            char playerPiece = room.GetPlayerPiece(Context.ConnectionId);
+            if (playerPiece == ' ') return;
+
+            char winnerPiece = playerPiece == 'X' ? 'O' : 'X';
+            await Clients.Group(roomId).SendAsync("GameOverSurrendered", new
+            {
+                surrenderedBy = playerPiece.ToString(),
+                winner = winnerPiece.ToString()
+            });
+        }
     }
 
     /// <summary>
     /// Chơi lại ván mới trong cùng phòng.
     /// </summary>
-    public async Task RestartRoom(string roomCode)
+    public async Task RestartRoom(string roomId)
     {
-        if (Rooms.TryGetValue(roomCode, out var room))
+        if (Rooms.TryGetValue(roomId, out var room))
         {
             room.Reset();
-            await Clients.Group(roomCode).SendAsync("RoomRestarted");
+            await Clients.Group(roomId).SendAsync("RoomRestarted", new
+            {
+                room.RoomId,
+                Turn = room.Engine.CurrentTurn.ToString()
+            });
         }
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        // Dọn dẹp phòng khi người chơi ngắt kết nối
+        // Thông báo khi đối thủ hoặc khán giả ngắt kết nối
         var userRooms = Rooms.Values.Where(r => r.HostConnectionId == Context.ConnectionId || r.GuestConnectionId == Context.ConnectionId).ToList();
         foreach (var r in userRooms)
         {
-            await Clients.Group(r.RoomCode).SendAsync("OpponentDisconnected");
-            Rooms.TryRemove(r.RoomCode, out _);
+            await Clients.Group(r.RoomId).SendAsync("OpponentDisconnected", new
+            {
+                disconnectedConnectionId = Context.ConnectionId
+            });
+            Rooms.TryRemove(r.RoomId, out _);
         }
+
+        // Nếu là khán giả rời đi
+        foreach (var r in Rooms.Values)
+        {
+            r.Spectators.TryRemove(Context.ConnectionId, out _);
+        }
+
         await base.OnDisconnectedAsync(exception);
     }
 
-    private static string GenerateRoomCode()
+    private static string GenerateRoomId()
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         var rng = Random.Shared;
@@ -124,30 +215,5 @@ public sealed class CaroHub : Hub
             code = new string(Enumerable.Range(0, 4).Select(_ => chars[rng.Next(chars.Length)]).ToArray());
         } while (Rooms.ContainsKey(code));
         return code;
-    }
-}
-
-public sealed class CaroOnlineRoom
-{
-    public required string RoomCode { get; set; }
-    public required string HostConnectionId { get; set; }
-    public string HostName { get; set; } = "Người chơi X";
-    public string? GuestConnectionId { get; set; }
-    public string? GuestName { get; set; }
-    public char[,] Board { get; } = new char[15, 15];
-    public char CurrentTurn { get; set; } = 'X';
-    public DateTime CreatedAt { get; } = DateTime.UtcNow;
-
-    public CaroOnlineRoom()
-    {
-        Reset();
-    }
-
-    public void Reset()
-    {
-        for (int r = 0; r < 15; r++)
-            for (int c = 0; c < 15; c++)
-                Board[r, c] = ' ';
-        CurrentTurn = 'X';
     }
 }

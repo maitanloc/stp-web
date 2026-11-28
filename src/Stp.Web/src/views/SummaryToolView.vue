@@ -22,6 +22,7 @@ import {
   LogOut,
   MessageSquare,
   Mic,
+  Plus,
   Radio,
   RefreshCw,
   Save,
@@ -47,6 +48,8 @@ import type {
   SummaryChangeRequest,
   SummaryDirectSyncResponse,
   SummaryFilteredPreviewResponse,
+  SummaryGenerateRenunciationRequest,
+  SummaryImportGoogleSheetRequest,
   SummaryInspectResponse,
   SummaryNumberMode,
   SummaryPreviewRowResponse,
@@ -73,6 +76,7 @@ import {
 } from '../lib/voiceParser'
 import { useVoiceInput } from '../composables/useVoiceInput'
 import EmptyState from '../components/EmptyState.vue'
+import AppDatePicker from '../components/AppDatePicker.vue'
 import AppSelect from '../components/AppSelect.vue'
 import FilePicker from '../components/FilePicker.vue'
 import SummaryItemPicker from '../components/SummaryItemPicker.vue'
@@ -111,6 +115,8 @@ interface RowEdit {
   documentNumber: string | null
   /** null = giữ nguyên; chuỗi rỗng = xoá số hồ sơ (cột B). */
   numberLabel: string | null
+  /** null = giữ nguyên; chuỗi = ngày tháng năm (dd/MM/yyyy). */
+  documentDate?: string | null
 }
 
 interface DraftEntry {
@@ -120,6 +126,7 @@ interface DraftEntry {
   sheetNumber: string | null
   documentNumber: string | null
   numberLabel: string | null
+  documentDate?: string | null
 }
 
 interface DraftPayload {
@@ -577,6 +584,57 @@ function loadResumeCandidates(): void {
     })
 }
 
+const expandedCandidateId = ref<string | null>(null)
+const candidatePreviewLoading = ref(false)
+const candidatePreviewEdits = ref<Record<string, SummaryChangeRequest[]>>({})
+
+async function toggleCandidateInline(candidate: SummarySessionInfoResponse): Promise<void> {
+  if (expandedCandidateId.value === candidate.sessionId) {
+    expandedCandidateId.value = null
+    return
+  }
+
+  expandedCandidateId.value = candidate.sessionId
+  if (candidatePreviewEdits.value[candidate.sessionId]) return
+
+  candidatePreviewLoading.value = true
+  try {
+    const shared = await request<SummaryChangeRequest[]>(`/api/summary/${candidate.sessionId}/edits`).catch(() => [])
+    let merged: SummaryChangeRequest[] = (shared ?? []).map((item) => ({
+      ...item,
+      items: cleanItemsList(item.items ?? []),
+      summaryText: sanitizeSummaryText(item.summaryText) ?? null,
+    }))
+    if (merged.length === 0) {
+      const serverDraft = await fetchServerDraft(candidate.sessionId)
+      const localDraft = readLocalDraft(candidate.fileName)
+      const draftSource =
+        serverDraft && serverDraft.edits.length > 0
+          ? serverDraft
+          : localDraft && localDraft.edits.length > 0
+            ? localDraft
+            : null
+      if (draftSource) {
+        merged = draftSource.edits.map((entry) => ({
+          rowNumber: entry.row.rowNumber,
+          items: cleanItemsList(entry.items ?? []),
+          summaryText: sanitizeSummaryText(entry.summaryText) ?? composeSummary(entry.row, entry.items ?? []),
+          sheetNumber: entry.sheetNumber ?? entry.row.sheetNumber,
+          documentNumber: entry.documentNumber ?? entry.row.documentNumber,
+          numberLabel: entry.numberLabel ?? entry.row.numberLabel,
+          documentDate: entry.documentDate ?? entry.row.documentDate ?? null,
+        }))
+      }
+    }
+    candidatePreviewEdits.value = {
+      ...candidatePreviewEdits.value,
+      [candidate.sessionId]: merged.sort((a, b) => a.rowNumber - b.rowNumber),
+    }
+  } finally {
+    candidatePreviewLoading.value = false
+  }
+}
+
 async function fetchSharedEdits(sessionId: string): Promise<void> {
   try {
     const list = await request<SummaryChangeRequest[]>(`/api/summary/${sessionId}/edits`)
@@ -584,17 +642,39 @@ async function fetchSharedEdits(sessionId: string): Promise<void> {
     const next = new Map(edits.value)
     for (const item of list) {
       const existing = next.get(item.rowNumber)
-      const rowRef = existing?.row ?? rows.value.find((r) => r.rowNumber === item.rowNumber)
-      if (rowRef) {
-        next.set(item.rowNumber, {
-          row: rowRef,
-          items: item.items ?? [],
-          summaryText: item.summaryText ?? null,
-          sheetNumber: item.sheetNumber ?? null,
-          documentNumber: item.documentNumber ?? null,
-          numberLabel: item.numberLabel ?? null,
-        })
-      }
+      const cleanedItems = cleanItemsList(item.items ?? [])
+      const cleanSummary = sanitizeSummaryText(item.summaryText)
+      const rowRef: SummaryRowResponse =
+        existing?.row ??
+        rows.value.find((r) => r.rowNumber === item.rowNumber) ?? {
+          rowNumber: item.rowNumber,
+          year: null,
+          numberLabel: item.numberLabel ?? '',
+          documentNumber: item.documentNumber ?? '',
+          sheetNumber: item.sheetNumber ?? '',
+          summary: cleanSummary ?? '',
+          baseSummary: stripTrailingGroup(cleanSummary ?? ''),
+          items: cleanedItems,
+          hasDocumentList: cleanedItems.length > 0,
+          hasKemTheo: /\(\s*kèm\s+theo\b/i.test(cleanSummary ?? ''),
+          hasFormula: false,
+          isBrokenSummary: false,
+          group: null,
+          type: null,
+          needsNormalization: false,
+          normalizedSummary: '',
+          normalizedBaseSummary: '',
+          documentDate: item.documentDate ?? '',
+        }
+      next.set(item.rowNumber, {
+        row: rowRef,
+        items: cleanedItems,
+        summaryText: cleanSummary,
+        sheetNumber: item.sheetNumber ?? null,
+        documentNumber: item.documentNumber ?? null,
+        numberLabel: item.numberLabel ?? null,
+        documentDate: item.documentDate ?? existing?.documentDate ?? null,
+      })
     }
     edits.value = next
   } catch {
@@ -616,6 +696,7 @@ async function restoreFromServer(sessionId: string): Promise<boolean> {
     await fetchSharedEdits(data.sessionId)
     restoreDraft(data.fileName)
     resetHistory()
+    loadResumeCandidates()
     // Tham gia nhóm làm việc chung qua SignalR
     joinSummarySession(data.sessionId, myActorName.value ?? 'Quản trị')
     return true
@@ -884,17 +965,18 @@ const scopeLabel = computed(() => {
 
 const allChanges = computed<SummaryChangeRequest[]>(() =>
   [...edits.value.values()]
-    .filter((edit) => rows.value.length === 0 || rows.value.some((r) => r.rowNumber === edit.row.rowNumber))
     .sort((left, right) => left.row.rowNumber - right.row.rowNumber)
     .map((edit) => {
-      const summary = edit.summaryText ?? composeSummary(edit.row, edit.items)
+      const cleanedItems = cleanItemsList(edit.items)
+      const summary = sanitizeSummaryText(edit.summaryText) ?? composeSummary(edit.row, cleanedItems)
       return {
         rowNumber: edit.row.rowNumber,
-        items: edit.items,
+        items: cleanedItems,
         summaryText: summary,
         sheetNumber: edit.sheetNumber ?? edit.row.sheetNumber,
         documentNumber: edit.documentNumber ?? edit.row.documentNumber,
         numberLabel: edit.numberLabel ?? edit.row.numberLabel,
+        documentDate: edit.documentDate ?? edit.row.documentDate ?? null,
       }
     }),
 )
@@ -948,39 +1030,96 @@ let searchTimer: number | undefined
 let filterTimer: number | undefined
 let autosaveTimer: number | undefined
 
+const _normCache = new Map<string, string>()
+
 function normalizeText(value: string): string {
-  return value
+  const cached = _normCache.get(value)
+  if (cached !== undefined) return cached
+  const normalized = value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
+  if (_normCache.size > 4000) _normCache.clear()
+  _normCache.set(value, normalized)
+  return normalized
 }
+
+function cleanItemName(item: string): string {
+  return item
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:kèm\s+theo(?:\s*[:\-])?(?:\s+|$))+/i, '')
+    .trim()
+}
+
+function cleanItemsList(items: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of items) {
+    const clean = cleanItemName(raw)
+    if (!clean) continue
+    const key = normalizeText(clean)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(clean)
+  }
+  return out
+}
+
+function sanitizeSummaryText(text: string | null | undefined): string | null {
+  if (text == null) return null
+  return text.replace(/\(\s*(?:kèm\s+theo(?:\s*[:\-])?(?:\s+|$)){2,}/gi, '(kèm theo ')
+}
+
+/** Tách phần tiền tố trước cặp ngoặc cuối `(....)`, tránh cắt nhầm `ông (bà)` khi chưa có danh mục. */
+function stripTrailingGroup(text: string): string {
+  const trimmed = text.trimEnd()
+  if (!trimmed.endsWith(')')) return trimmed
+  let depth = 0
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    if (trimmed[i] === ')') depth++
+    else if (trimmed[i] === '(') {
+      depth--
+      if (depth === 0) {
+        const inside = trimmed.slice(i + 1, -1).trim()
+        if (normalizeText(inside) === 'ba') return trimmed
+        return trimmed.slice(0, i).trimEnd()
+      }
+    }
+  }
+  return trimmed
+}
+
+const catalogOrderMap = computed<Map<string, number>>(() => {
+  const order = new Map<string, number>()
+  session.value?.catalog.forEach((item, index) => {
+    const key = normalizeText(cleanItemName(item))
+    if (key && !order.has(key)) order.set(key, index)
+  })
+  return order
+})
 
 /** Sắp xếp mục theo đúng thứ tự danh mục như backend để bản xem trước khớp bản xuất. */
 function orderItems(items: string[]): string[] {
-  const order = new Map<string, number>()
-  session.value?.catalog.forEach((item, index) => {
-    const key = normalizeText(item)
-    if (!order.has(key)) order.set(key, index)
-  })
-
+  const order = catalogOrderMap.value
   const seen = new Set<string>()
-  return items
-    .map((value, index) => ({ value: value.trim().replace(/\s+/g, ' '), index }))
-    .filter((item) => item.value.length > 0)
-    .filter((item) => {
-      const key = normalizeText(item.value)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
+  const unique: Array<{ value: string; order: number; index: number }> = []
+  for (let index = 0; index < items.length; index++) {
+    const value = cleanItemName(items[index]!)
+    if (!value) continue
+    const key = normalizeText(value)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    unique.push({
+      value,
+      order: order.get(key) ?? Number.MAX_SAFE_INTEGER,
+      index,
     })
-    .sort((left, right) => {
-      const leftOrder = order.get(normalizeText(left.value)) ?? Number.MAX_SAFE_INTEGER
-      const rightOrder = order.get(normalizeText(right.value)) ?? Number.MAX_SAFE_INTEGER
-      return leftOrder - rightOrder || left.index - right.index
-    })
-    .map((item) => item.value)
+  }
+  unique.sort((left, right) => left.order - right.order || left.index - right.index)
+  return unique.map((item) => item.value)
 }
 
 /**
@@ -1009,6 +1148,440 @@ const STANDARD_TWELVE = [
   'giấy xác nhận',
 ]
 const STANDARD_SEVEN = STANDARD_TWELVE
+
+/**
+ * Bộ giấy tờ chuẩn cho hồ sơ "Thay đổi, cải chính hộ tịch"
+ * Theo quy định: 'đơn xin điều chỉnh', 'phiếu đề xuất', 'CMND' là 3 giấy tờ luôn luôn xuất hiện.
+ */
+const STANDARD_CAI_CHINH_CORE = ['đơn xin điều chỉnh', 'phiếu đề xuất', 'CMND']
+const STANDARD_CAI_CHINH = [
+  'đơn xin điều chỉnh',
+  'phiếu đề xuất',
+  'CMND',
+  'trích lục khai sinh',
+  'giấy khai sinh',
+  'hộ khẩu',
+  'nhân khẩu đăng ký thường trú',
+  'học bạ',
+  'bằng tốt nghiệp',
+  'giấy chứng nhận kết hôn',
+  'biên bản xác minh',
+  'giấy cam đoan',
+  'bản tự khai',
+  'tờ trình',
+]
+
+function isCaiChinhRow(row: SummaryRowResponse): boolean {
+  if (row.type && normalizeText(row.type).includes('cai chinh')) return true
+  const text = normalizeText(row.summary || row.baseSummary || '')
+  return (
+    (text.includes('thay doi') || text.includes('dieu chinh') || text.includes('cai chinh')) &&
+    (text.includes('nam sinh') ||
+      text.includes('ngay sinh') ||
+      text.includes('ho ten') ||
+      text.includes('ten') ||
+      text.includes('ho tich'))
+  )
+}
+
+const isCaiChinhSession = computed(() => {
+  if (type.value && normalizeText(type.value).includes('cai chinh')) return true
+  if (session.value?.types?.some((t) => normalizeText(t.name).includes('cai chinh'))) return true
+  if (
+    session.value?.fileName &&
+    (normalizeText(session.value.fileName).includes('cai chinh') ||
+      normalizeText(session.value.fileName).includes('cai_chinh'))
+  )
+    return true
+  return rows.value.some((r) => isCaiChinhRow(r))
+})
+
+/** Chọn sẵn bộ Cải chính chuẩn cho bulk picker */
+function bulkApplyStandardCaiChinh(coreOnly: boolean = false): void {
+  if (!session.value) return
+  bulkItems.value = coreOnly
+    ? [...STANDARD_CAI_CHINH_CORE]
+    : [...STANDARD_CAI_CHINH_CORE, 'trích lục khai sinh', 'hộ khẩu']
+  toast.info(
+    coreOnly ? 'Đã chọn Bộ Cải chính (3 món cốt lõi)' : 'Đã chọn Bộ Cải chính chuẩn',
+    'Gồm: Đơn xin điều chỉnh, Phiếu đề xuất, CMND... Bấm "Áp dụng" để xác nhận.',
+  )
+}
+
+// ===== Nghiệp vụ Thôi quốc tịch Việt Nam: Nhập tay siêu tốc + Gen N dòng + Google Sheet =====
+const STANDARD_THOI_QUOC_TICH = [
+  'đơn xin thôi quốc tịch',
+  'bản khai lý lịch',
+  'CMND',
+  'passport',
+  'phiếu lý lịch tư pháp',
+  'đơn xin xác nhận',
+  'thông báo',
+  'giấy khai sinh',
+  'đơn xin xác nhận thường trú',
+  'giấy ủy quyền',
+]
+
+function isThoiQuocTichRow(row: SummaryRowResponse): boolean {
+  if (row.type && normalizeText(row.type).includes('thoi quoc tich')) return true
+  const text = normalizeText(row.summary || row.baseSummary || '')
+  return text.includes('thoi quoc tich')
+}
+
+const isThoiQuocTichSession = computed(() => {
+  if (type.value && normalizeText(type.value).includes('thoi quoc tich')) return true
+  if (session.value?.types?.some((t) => normalizeText(t.name).includes('thoi quoc tich'))) return true
+  if (
+    session.value?.fileName &&
+    (normalizeText(session.value.fileName).includes('thoi quoc tich') ||
+      normalizeText(session.value.fileName).includes('thoi_quoc_tich'))
+  ) {
+    return true
+  }
+  return rows.value.some((r) => isThoiQuocTichRow(r))
+})
+
+/** Cho phép bật/tắt chế độ nhập tay tách trường (Ông/Bà + Họ tên + Ngày) cho mọi bảng Thôi quốc tịch. */
+const rapidRenunciationMode = ref(true)
+
+function parseRenunciationBase(row: SummaryRowResponse): {
+  prefix: string
+  honorific: 'ông (bà)' | 'ông' | 'bà'
+  name: string
+} {
+  const edit = editFor(row)
+  const full = sanitizeSummaryText(edit.summaryText) ?? row.baseSummary ?? row.summary ?? ''
+  // Tách bỏ phần ngoặc danh mục ở cuối nếu có (giữ nguyên `ông (bà)`)
+  const withoutTrailing = stripTrailingGroup(full)
+  const norm = normalizeText(withoutTrailing)
+
+  const defaultPrefix = 'Về việc cho thôi quốc tịch của'
+  // Khớp mẫu: "Về việc cho [cho] thôi quốc tịch [Việt Nam] của/đối với ông (bà) / ông / bà <HỌ TÊN>"
+  const match = withoutTrailing.match(
+    /^(.*?\b(?:của|đối với))\s+(ông\s*\(bà\)|ông\/bà|ông|bà)(?:\s+(.*))?$/i,
+  )
+  if (match) {
+    const prefixPart = match[1]!.replace(/\bcho\s+cho\b/gi, 'cho').trim()
+    const rawHon = normalizeText(match[2]!)
+    const honorific: 'ông (bà)' | 'ông' | 'bà' = rawHon.includes('(') || rawHon.includes('/')
+      ? 'ông (bà)'
+      : rawHon === 'ba'
+        ? 'bà'
+        : 'ông'
+    const namePart = match[3] ?? ''
+    return { prefix: prefixPart, honorific, name: namePart }
+  }
+
+  if (norm.includes('thoi quoc tich')) {
+    return { prefix: defaultPrefix, honorific: 'ông (bà)', name: '' }
+  }
+
+  return { prefix: defaultPrefix, honorific: 'ông (bà)', name: '' }
+}
+
+/** Bộ đệm gõ họ tên tức thời theo từng dòng để Space/IME không bị trim hoặc lag toàn bảng khi đang gõ. */
+const renunTypingNames = ref<Record<number, string>>({})
+const renunInputTimers = new Map<number, number>()
+
+function renunNameValueFor(row: SummaryRowResponse): string {
+  return renunTypingNames.value[row.rowNumber] ?? parseRenunciationBase(row).name
+}
+
+function renunHonorificFor(row: SummaryRowResponse): 'ông (bà)' | 'ông' | 'bà' {
+  return parseRenunciationBase(row).honorific
+}
+
+function renunPreviewSummaryFor(row: SummaryRowResponse): string {
+  const typed = renunTypingNames.value[row.rowNumber]
+  if (typed === undefined) return summaryFor(row)
+  const { prefix, honorific } = parseRenunciationBase(row)
+  const cleanName = typed.replace(/\s+/g, ' ').trim().toLocaleUpperCase('vi-VN')
+  const baseText = cleanName ? `${prefix} ${honorific} ${cleanName}` : `${prefix} ${honorific}`
+  return composeSummary(row, itemsFor(row), baseText)
+}
+
+function onRenunNameFocus(row: SummaryRowResponse): void {
+  if (renunTypingNames.value[row.rowNumber] === undefined) {
+    renunTypingNames.value[row.rowNumber] = parseRenunciationBase(row).name
+  }
+}
+
+function flushPendingRenunTyping(row: SummaryRowResponse, clearBuffer: boolean = false): void {
+  const timer = renunInputTimers.get(row.rowNumber)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    renunInputTimers.delete(row.rowNumber)
+  }
+  const typed = renunTypingNames.value[row.rowNumber]
+  if (typed === undefined) return
+  if (clearBuffer) {
+    delete renunTypingNames.value[row.rowNumber]
+  }
+  const { prefix, honorific } = parseRenunciationBase(row)
+  const cleanName = typed.replace(/\s+/g, ' ').trim().toLocaleUpperCase('vi-VN')
+  const baseText = cleanName ? `${prefix} ${honorific} ${cleanName}` : `${prefix} ${honorific}`
+  const fullSummary = composeSummary(row, itemsFor(row), baseText)
+  commit(row, { summaryText: fullSummary }, { skipHistory: !clearBuffer })
+}
+
+function flushAllPendingRenunTyping(): void {
+  for (const rowNoStr of Object.keys(renunTypingNames.value)) {
+    const rowNo = Number(rowNoStr)
+    const row = rows.value.find((r) => r.rowNumber === rowNo) ?? edits.value.get(rowNo)?.row
+    if (row) flushPendingRenunTyping(row, true)
+  }
+}
+
+function onRenunNameInput(row: SummaryRowResponse, event: Event): void {
+  const val = (event.target as HTMLInputElement).value
+  renunTypingNames.value[row.rowNumber] = val
+  const existingTimer = renunInputTimers.get(row.rowNumber)
+  if (existingTimer !== undefined) window.clearTimeout(existingTimer)
+  renunInputTimers.set(
+    row.rowNumber,
+    window.setTimeout(() => {
+      renunInputTimers.delete(row.rowNumber)
+      flushPendingRenunTyping(row, false)
+    }, 280),
+  )
+}
+
+function onRenunNameCommit(
+  row: SummaryRowResponse,
+  event: Event,
+  moveNext: boolean = false,
+): void {
+  const timer = renunInputTimers.get(row.rowNumber)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    renunInputTimers.delete(row.rowNumber)
+  }
+  const val = (event.target as HTMLInputElement).value
+  delete renunTypingNames.value[row.rowNumber]
+  updateRenunciationPart(row, parseRenunciationBase(row).honorific, val, moveNext, true)
+}
+
+function updateRenunciationPart(
+  row: SummaryRowResponse,
+  honorific: 'ông (bà)' | 'ông' | 'bà',
+  rawName: string,
+  moveNext: boolean = false,
+  finalize: boolean = true,
+): void {
+  if (finalize) {
+    const timer = renunInputTimers.get(row.rowNumber)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      renunInputTimers.delete(row.rowNumber)
+    }
+    delete renunTypingNames.value[row.rowNumber]
+  }
+  const { prefix } = parseRenunciationBase(row)
+  const cleanName = finalize
+    ? rawName.replace(/\s+/g, ' ').trim().toLocaleUpperCase('vi-VN')
+    : rawName
+  const baseText = cleanName
+    ? `${prefix} ${honorific} ${cleanName}`
+    : `${prefix} ${honorific}`
+  const items = itemsFor(row)
+  const fullSummary = composeSummary(row, items, baseText)
+
+  commit(row, { summaryText: fullSummary }, { skipHistory: !finalize })
+
+  if (moveNext) {
+    const idx = rows.value.findIndex((r) => r.rowNumber === row.rowNumber)
+    if (idx >= 0 && idx + 1 < rows.value.length) {
+      const nextRow = rows.value[idx + 1]!
+      void nextTick(() => {
+        const el = document.querySelector<HTMLInputElement>(
+          `input[data-renun-name-row="${nextRow.rowNumber}"]`,
+        )
+        el?.focus()
+        el?.select()
+      })
+    }
+  }
+}
+
+function dateFor(row: SummaryRowResponse): string {
+  return editFor(row).documentDate ?? row.documentDate ?? ''
+}
+
+function applyDateDown(sourceRow: SummaryRowResponse): void {
+  const val = dateFor(sourceRow).trim()
+  if (!val) {
+    toast.warning('Chưa có ngày', 'Nhập hoặc chọn ngày ở dòng này trước khi áp xuống dưới.')
+    return
+  }
+  const idx = rows.value.findIndex((r) => r.rowNumber === sourceRow.rowNumber)
+  if (idx < 0) return
+  let count = 0
+  for (let i = idx + 1; i < rows.value.length; i++) {
+    const r = rows.value[i]!
+    if (!dateFor(r).trim()) {
+      commit(r, { documentDate: val })
+      count++
+    }
+  }
+  if (count === 0) {
+    for (let i = idx + 1; i < rows.value.length; i++) {
+      commit(rows.value[i]!, { documentDate: val })
+      count++
+    }
+  }
+  toast.success('Đã áp ngày xuống dưới', `Đã điền ngày ${val} cho ${count} dòng bên dưới.`)
+}
+
+function bulkApplyStandardThoiQuocTich(): void {
+  if (!session.value) return
+  bulkItems.value = [...STANDARD_THOI_QUOC_TICH]
+  toast.info(
+    'Đã chọn Bộ Thôi quốc tịch chuẩn',
+    'Bấm "Áp dụng cho dòng đã chọn" hoặc "Áp dụng cho dòng lọc còn thiếu" để gán.',
+  )
+}
+
+// ===== Modal Gen bảng Thôi quốc tịch N dòng & Import Google Sheet =====
+const renunciationModalOpen = ref(false)
+const generatingRenunciation = ref(false)
+const renunForm = ref({
+  rowCount: 20,
+  year: new Date().getFullYear(),
+  defaultDate: new Date().toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }),
+  dossierNumber: '01',
+  prefix: 'Về việc cho thôi quốc tịch của',
+  honorific: 'ông (bà)',
+  author: 'Sở Tư pháp',
+  includeSampleData: false,
+  seedNamesText: '',
+  defaultItems: [...STANDARD_THOI_QUOC_TICH] as string[],
+})
+
+async function submitGenerateRenunciation(): Promise<void> {
+  generatingRenunciation.value = true
+  try {
+    const seedNames = renunForm.value.seedNamesText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+
+    const payload: SummaryGenerateRenunciationRequest = {
+      rowCount: Math.max(1, Math.min(500, Number(renunForm.value.rowCount) || 20)),
+      year: renunForm.value.year || new Date().getFullYear(),
+      defaultDate: renunForm.value.defaultDate.trim() || null,
+      dossierNumber: renunForm.value.dossierNumber.trim() || '01',
+      prefix: renunForm.value.prefix.trim() || 'Về việc cho thôi quốc tịch của',
+      honorific: renunForm.value.honorific || 'ông (bà)',
+      author: renunForm.value.author.trim() || 'Sở Tư pháp',
+      defaultItems: renunForm.value.defaultItems,
+      seedNames,
+      includeSampleData: renunForm.value.includeSampleData && seedNames.length === 0,
+    }
+
+    const resp = await request<SummaryInspectResponse>('/api/summary/generate-renunciation', {
+      method: 'POST',
+      body: payload,
+    })
+
+    renunciationModalOpen.value = false
+    rapidRenunciationMode.value = true
+    applyInspectResponse(resp)
+    toast.success(
+      'Đã tạo bảng Thôi quốc tịch',
+      `Đã sinh ${formatNumber(resp.rowCount)} dòng chuẩn Mục lục văn bản. Bạn có thể gõ tên & nhấn Enter để nhảy dòng siêu tốc!`,
+    )
+  } catch (err) {
+    toast.error('Không tạo được bảng', errorMessage(err))
+  } finally {
+    generatingRenunciation.value = false
+  }
+}
+
+const googleSheetModalOpen = ref(false)
+const importingGoogleSheet = ref(false)
+const googleSheetForm = ref({
+  url: '',
+  sheetName: '204',
+})
+
+async function submitImportGoogleSheet(): Promise<void> {
+  if (!googleSheetForm.value.url.trim()) {
+    toast.warning('Thiếu link', 'Vui lòng dán đường dẫn Google Sheet.')
+    return
+  }
+  importingGoogleSheet.value = true
+  try {
+    const payload: SummaryImportGoogleSheetRequest = {
+      url: googleSheetForm.value.url.trim(),
+      sheetName: googleSheetForm.value.sheetName.trim() || null,
+    }
+    const resp = await request<SummaryInspectResponse>('/api/summary/import-google-sheet', {
+      method: 'POST',
+      body: payload,
+    })
+    googleSheetModalOpen.value = false
+    applyInspectResponse(resp)
+    toast.success(
+      'Đã nạp từ Google Sheet',
+      `Đọc thành công ${formatNumber(resp.rowCount)} hồ sơ từ sheet ${resp.sheetName}.`,
+    )
+  } catch (err) {
+    toast.error('Không tải được Google Sheet', errorMessage(err))
+  } finally {
+    importingGoogleSheet.value = false
+  }
+}
+
+async function copyTableToClipboard(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
+  const active = session.value
+  if (!active && rows.value.length === 0) return
+
+  let targetRows = rows.value
+  if (active && scopeReady.value && total.value > rows.value.length) {
+    try {
+      const response = await request<SummaryRowsResponse>(
+        `/api/summary/${active.sessionId}/rows${queryString({
+          ...queryParams(),
+          page: 1,
+          pageSize: Math.min(500, Math.max(total.value, rows.value.length)),
+        })}`,
+      )
+      if (response.items.length > 0) {
+        targetRows = response.items
+      }
+    } catch {
+      // Nếu lỗi mạng thì vẫn copy các dòng đang hiển thị
+    }
+  }
+
+  if (targetRows.length === 0) return
+  const lines = [
+    ['Số TT', 'Số, ký hiệu văn bản', 'Ngày, tháng, văn bản', 'Tên loại và trích yếu nội dung văn bản', 'Tác giả văn bản', 'Tờ số', 'Ghi chú'].join('\t'),
+  ]
+  for (const row of targetRows) {
+    const stt = numFor(row) || ''
+    const soHieu = row.documentNumber || ''
+    const ngay = dateFor(row) || ''
+    const trichYeu = summaryFor(row) || ''
+    const toSo = sheetFor(row) || ''
+    lines.push([stt, soHieu, ngay, trichYeu, 'Sở Tư pháp', toSo, ''].join('\t'))
+  }
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    toast.success(
+      'Đã copy bảng chuẩn Excel/Google Sheet',
+      `Đã copy ${targetRows.length} dòng (đã gộp nội dung vừa sửa). Bấm Ctrl+V để dán thẳng vào Google Sheet hoặc Excel!`,
+    )
+  } catch {
+    toast.error('Không copy được', 'Trình duyệt không cho phép truy cập clipboard.')
+  }
+}
 
 /** Tần suất từng mục theo meta phiên → badge ×N trong picker "hay gặp nhất". */
 const catalogCounts = computed<Record<string, number>>(() => {
@@ -1155,24 +1728,55 @@ async function persistCatalogCustom(display: string): Promise<void> {
   }
 }
 
-/** Phần tiền tố hiển thị: dùng bản đã chuẩn hoá nếu backend phát hiện cần sửa. */
-function baseSummaryFor(row: SummaryRowResponse): string {
-  return row.needsNormalization ? row.normalizedBaseSummary : row.baseSummary
+/** Chuẩn hóa tiêu chuẩn tư pháp: Luôn dùng "Về việc...", tuyệt đối không dùng "Hồ sơ về việc..." */
+function normalizeSummaryPrefix(text: string): string {
+  if (!text) return ''
+  let s = text.trim()
+  if (/^\s*Hồ\s+sơ\s+(?:về\s+việc\s+|về\s+)?đăng\s+ký\s+kết\s+hôn\b/i.test(s)) {
+    s = s.replace(/^\s*Hồ\s+sơ\s+(?:về\s+việc\s+|về\s+)?đăng\s+ký\s+kết\s+hôn\b/i, 'Về việc đăng ký kết hôn')
+  } else if (/^\s*Hồ\s+sơ\s+về\s+việc\b/i.test(s)) {
+    s = s.replace(/^\s*Hồ\s+sơ\s+về\s+việc\b/i, 'Về việc')
+  } else if (/^\s*Hồ\s+sơ\s+về\b/i.test(s)) {
+    s = s.replace(/^\s*Hồ\s+sơ\s+về\b/i, 'Về việc')
+  } else if (/^\s*Hồ\s+sơ\s+(đăng\s+ký|xác\s+nhận|cấp|ghi\s+chú|trích\s+lục)\b/i.test(s)) {
+    s = s.replace(/^\s*Hồ\s+sơ\s+/i, 'Về việc ')
+  }
+  return s
 }
 
-/** Ghép câu trích yếu giống hệt SummaryToolService.BuildSummary. */
-function composeSummary(row: SummaryRowResponse, items: string[]): string {
+/** Phần tiền tố hiển thị: dùng bản đã chuẩn hoá nếu backend phát hiện cần sửa. */
+function baseSummaryFor(row: SummaryRowResponse): string {
+  const base = row.needsNormalization ? row.normalizedBaseSummary : row.baseSummary
+  return normalizeSummaryPrefix(base)
+}
+
+function needsKemTheo(row: SummaryRowResponse, baseText?: string): boolean {
+  if (row.hasKemTheo) return true
+  if (isThoiQuocTichRow(row)) return true
+  const raw = `${baseText ?? ''} ${row.summary ?? ''} ${row.baseSummary ?? ''}`
+  return /\(\s*kèm\s+theo\b/i.test(raw)
+}
+
+/** Ghép câu trích yếu giống hệt SummaryToolService.BuildSummary (giữ `(kèm theo ...)` 1 lần, không nhân đôi). */
+function composeSummary(
+  row: SummaryRowResponse,
+  items: string[],
+  customBaseOverride?: string,
+): string {
   const ordered = orderItems(items)
+  const baseText = normalizeSummaryPrefix(customBaseOverride ?? baseSummaryFor(row)).trimEnd()
+
   if (ordered.length === 0) {
-    if (row.hasDocumentList) return baseSummaryFor(row)
-    return row.needsNormalization ? row.normalizedSummary : row.summary
+    if (customBaseOverride !== undefined) return baseText
+    if (row.hasDocumentList) return baseText
+    return normalizeSummaryPrefix(row.needsNormalization ? row.normalizedSummary : row.summary)
   }
 
-  const baseText = baseSummaryFor(row).trimEnd()
   const list = ordered.join(', ')
+  const parenContent = needsKemTheo(row, baseText) ? `kèm theo ${list}` : list
 
   if (baseText.length === 0) {
-    return `(${list})`
+    return `(${parenContent})`
   }
 
   let separator = ' '
@@ -1184,50 +1788,136 @@ function composeSummary(row: SummaryRowResponse, items: string[]): string {
     }
   }
 
-  return `${baseText}${separator}(${list})`
+  return normalizeSummaryPrefix(`${baseText}${separator}(${parenContent})`)
 }
+
+const defaultRowEditCache = new WeakMap<SummaryRowResponse, RowEdit>()
 
 function editFor(row: SummaryRowResponse): RowEdit {
-  return (
-    edits.value.get(row.rowNumber) ?? {
-      row,
-      items: row.items,
-      summaryText: null,
-      sheetNumber: null,
-      documentNumber: null,
-      numberLabel: null,
+  const existing = edits.value.get(row.rowNumber)
+  if (!existing) {
+    let def = defaultRowEditCache.get(row)
+    if (!def) {
+      def = {
+        row,
+        items: cleanItemsList(row.items),
+        summaryText: null,
+        sheetNumber: null,
+        documentNumber: null,
+        numberLabel: null,
+        documentDate: null,
+      }
+      defaultRowEditCache.set(row, def)
     }
-  )
+    return def
+  }
+  return existing
 }
 
+interface RowDisplayEntry {
+  edit: RowEdit
+  items: string[]
+  itemKeys: Set<string>
+  summary: string
+  sheet: string
+  doc: string
+  num: string
+}
+
+const rowDisplayCache = computed<Map<number, RowDisplayEntry>>(() => {
+  void catalogOrderMap.value
+  const map = new Map<number, RowDisplayEntry>()
+  for (const row of rows.value) {
+    const edit = editFor(row)
+    const items = edit.items
+    const itemKeys = new Set(items.map(normalizeText))
+    const rawSummary = sanitizeSummaryText(edit.summaryText) ?? composeSummary(row, items)
+    map.set(row.rowNumber, {
+      edit,
+      items,
+      itemKeys,
+      summary: normalizeSummaryPrefix(rawSummary),
+      sheet: edit.sheetNumber ?? row.sheetNumber,
+      doc: edit.documentNumber ?? row.documentNumber,
+      num: edit.numberLabel ?? row.numberLabel,
+    })
+  }
+  return map
+})
+
 function itemsFor(row: SummaryRowResponse): string[] {
-  return editFor(row).items
+  return rowDisplayCache.value.get(row.rowNumber)?.items ?? editFor(row).items
 }
 
 function summaryFor(row: SummaryRowResponse): string {
+  const cached = rowDisplayCache.value.get(row.rowNumber)
+  if (cached) return cached.summary
   const edit = editFor(row)
-  return edit.summaryText ?? composeSummary(row, edit.items)
+  const text = sanitizeSummaryText(edit.summaryText) ?? composeSummary(row, edit.items)
+  return normalizeSummaryPrefix(text)
 }
 
 function sheetFor(row: SummaryRowResponse): string {
-  return editFor(row).sheetNumber ?? row.sheetNumber
+  return rowDisplayCache.value.get(row.rowNumber)?.sheet ?? editFor(row).sheetNumber ?? row.sheetNumber
 }
 
 function docFor(row: SummaryRowResponse): string {
-  return editFor(row).documentNumber ?? row.documentNumber
+  return rowDisplayCache.value.get(row.rowNumber)?.doc ?? editFor(row).documentNumber ?? row.documentNumber
 }
 
 function numFor(row: SummaryRowResponse): string {
-  return editFor(row).numberLabel ?? row.numberLabel
+  return rowDisplayCache.value.get(row.rowNumber)?.num ?? editFor(row).numberLabel ?? row.numberLabel
 }
 
-function commit(row: SummaryRowResponse, patch: Partial<Omit<RowEdit, 'row'>>): void {
+const pendingServerCommitTimers = new Map<number, number>()
+const pendingServerCommitPayloads = new Map<number, { sessionId: string; req: SummaryChangeRequest; actor: string }>()
+
+function pushServerCommit(sessionId: string, req: SummaryChangeRequest, actor: string): void {
+  void request(`/api/summary/${sessionId}/change`, {
+    method: 'POST',
+    body: req,
+  }).catch(() => {})
+  sendSummaryCellCommit(sessionId, req, actor)
+}
+
+function flushServerCommit(rowNumber: number): void {
+  const timer = pendingServerCommitTimers.get(rowNumber)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    pendingServerCommitTimers.delete(rowNumber)
+  }
+  const pending = pendingServerCommitPayloads.get(rowNumber)
+  if (pending) {
+    pendingServerCommitPayloads.delete(rowNumber)
+    pushServerCommit(pending.sessionId, pending.req, pending.actor)
+  }
+}
+
+function flushAllPendingServerCommits(): void {
+  for (const rowNo of [...pendingServerCommitPayloads.keys()]) {
+    flushServerCommit(rowNo)
+  }
+}
+
+function commit(
+  row: SummaryRowResponse,
+  patch: Partial<Omit<RowEdit, 'row'>>,
+  options?: { skipHistory?: boolean; immediateSync?: boolean },
+): void {
   const current = editFor(row)
-  const nextEdit: RowEdit = { ...current, ...patch }
+  const cleanedPatch: Partial<Omit<RowEdit, 'row'>> = { ...patch }
+  if (cleanedPatch.items !== undefined) {
+    cleanedPatch.items = cleanItemsList(cleanedPatch.items)
+  }
+  if (cleanedPatch.summaryText !== undefined) {
+    cleanedPatch.summaryText = sanitizeSummaryText(cleanedPatch.summaryText)
+  }
+  const nextEdit: RowEdit = { ...current, row, ...cleanedPatch }
   const summary = nextEdit.summaryText ?? composeSummary(row, nextEdit.items)
   const sheet = nextEdit.sheetNumber ?? row.sheetNumber
   const doc = nextEdit.documentNumber ?? row.documentNumber
   const num = nextEdit.numberLabel ?? row.numberLabel
+  const dateVal = nextEdit.documentDate ?? (row.documentDate || '')
   // Dòng đăng ký kết hôn được backend chuẩn hoá tự động khi xuất, nên so sánh
   // với bản đã chuẩn hoá để không tạo thay đổi thừa.
   const baseline = row.needsNormalization ? row.normalizedSummary : row.summary
@@ -1235,7 +1925,8 @@ function commit(row: SummaryRowResponse, patch: Partial<Omit<RowEdit, 'row'>>): 
     summary !== baseline ||
     sheet !== row.sheetNumber ||
     doc !== row.documentNumber ||
-    num !== row.numberLabel
+    num !== row.numberLabel ||
+    dateVal !== (row.documentDate || '')
 
   const next = new Map(edits.value)
   if (changed) {
@@ -1245,10 +1936,14 @@ function commit(row: SummaryRowResponse, patch: Partial<Omit<RowEdit, 'row'>>): 
   }
 
   edits.value = next
-  pushHistory()
+  if (!options?.skipHistory) {
+    pushHistory()
+  }
 
-  // Multiplayer: Gửi cập nhật tức thời lên server để lưu vào shared edits và broadcast cho toàn phòng
+  // Multiplayer: gom nhẹ theo dòng (320ms) để gõ nhanh không dồn hàng chục request HTTP liên tục
   if (session.value) {
+    const sessionId = session.value.sessionId
+    const actor = myActorName.value ?? 'Quản trị'
     const changeReq: SummaryChangeRequest = {
       rowNumber: row.rowNumber,
       items: nextEdit.items,
@@ -1256,12 +1951,27 @@ function commit(row: SummaryRowResponse, patch: Partial<Omit<RowEdit, 'row'>>): 
       sheetNumber: nextEdit.sheetNumber,
       documentNumber: nextEdit.documentNumber,
       numberLabel: nextEdit.numberLabel,
+      documentDate: nextEdit.documentDate ?? null,
     }
-    void request(`/api/summary/${session.value.sessionId}/change`, {
-      method: 'POST',
-      body: changeReq,
-    }).catch(() => {})
-    sendSummaryCellCommit(session.value.sessionId, changeReq, myActorName.value ?? 'Quản trị')
+    if (options?.immediateSync) {
+      const prevTimer = pendingServerCommitTimers.get(row.rowNumber)
+      if (prevTimer !== undefined) {
+        window.clearTimeout(prevTimer)
+        pendingServerCommitTimers.delete(row.rowNumber)
+      }
+      pendingServerCommitPayloads.delete(row.rowNumber)
+      pushServerCommit(sessionId, changeReq, actor)
+    } else {
+      pendingServerCommitPayloads.set(row.rowNumber, { sessionId, req: changeReq, actor })
+      const prevTimer = pendingServerCommitTimers.get(row.rowNumber)
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer)
+      pendingServerCommitTimers.set(
+        row.rowNumber,
+        window.setTimeout(() => {
+          flushServerCommit(row.rowNumber)
+        }, 320),
+      )
+    }
   }
 }
 
@@ -1367,7 +2077,15 @@ async function doDirectSyncToArchive(): Promise<void> {
 }
 
 function setRowItems(row: SummaryRowResponse, items: string[]): void {
-  commit(row, { items, summaryText: null })
+  flushPendingRenunTyping(row, false)
+  const current = editFor(row)
+  const cleaned = cleanItemsList(items)
+  let nextSummaryText: string | null = null
+  if (current.summaryText != null) {
+    const editedBase = stripTrailingGroup(sanitizeSummaryText(current.summaryText) ?? '')
+    nextSummaryText = composeSummary(row, cleaned, editedBase)
+  }
+  commit(row, { items: cleaned, summaryText: nextSummaryText }, { immediateSync: true })
 }
 
 function onSheetChange(row: SummaryRowResponse, event: Event): void {
@@ -1469,29 +2187,40 @@ function jumpToNextMissing(fromRowNumber: number): void {
   void scrollEditorIntoView()
 }
 
-/** C1: chip 1-chạm = bộ 7 chuẩn + mục hay gặp nhất của phiên. */
-const quickChipItems = computed<string[]>(() => {
-  const base = [...STANDARD_SEVEN]
+function buildChipList(base: string[]): string[] {
+  const baseKeys = new Set(base.map(normalizeText))
   const metas = (session.value?.catalogMeta ?? [])
-    .filter(
-      (meta) =>
-        meta.usageCount > 0 && !base.some((b) => normalizeText(b) === normalizeText(meta.name)),
-    )
+    .filter((meta) => meta.usageCount > 0 && !baseKeys.has(normalizeText(meta.name)))
     .slice(0, 4)
     .map((meta) => meta.name)
   return [...base, ...metas]
-})
+}
+
+const thoiQuocTichChipsCache = computed(() => buildChipList(STANDARD_THOI_QUOC_TICH))
+const caiChinhChipsCache = computed(() => buildChipList(STANDARD_CAI_CHINH))
+const ketHonChipsCache = computed(() => buildChipList(STANDARD_SEVEN))
+
+/** C1: chip 1-chạm = bộ chuẩn (Quốc tịch / Cải chính / Kết hôn) + mục hay gặp nhất của phiên (cache ở mức phiên). */
+function quickChipItemsForRow(row: SummaryRowResponse): string[] {
+  if (isThoiQuocTichSession.value || isThoiQuocTichRow(row)) return thoiQuocTichChipsCache.value
+  if (isCaiChinhSession.value || isCaiChinhRow(row)) return caiChinhChipsCache.value
+  return ketHonChipsCache.value
+}
 
 function hasQuickItem(row: SummaryRowResponse, item: string): boolean {
-  return itemsFor(row).some((x) => normalizeText(x) === normalizeText(item))
+  const key = normalizeText(item)
+  const cached = rowDisplayCache.value.get(row.rowNumber)
+  if (cached) return cached.itemKeys.has(key)
+  return itemsFor(row).some((x) => normalizeText(x) === key)
 }
 
 function toggleQuickItem(row: SummaryRowResponse, item: string): void {
   const current = itemsFor(row)
+  const key = normalizeText(item)
   const next = hasQuickItem(row, item)
-    ? current.filter((x) => normalizeText(x) !== normalizeText(item))
+    ? current.filter((x) => normalizeText(x) !== key)
     : [...current, item]
-  commit(row, { items: next, summaryText: null })
+  setRowItems(row, next)
   if (editingSummaryRow.value === row.rowNumber) {
     jumpToNextMissing(row.rowNumber)
   }
@@ -1552,17 +2281,23 @@ async function applyToMissingInScope(): Promise<void> {
       for (const row of response.items) {
         if (selected.value.size > 0 && !selected.value.has(row.rowNumber)) continue
         if (itemsFor(row).length > 0) continue
-        const summary = composeSummary(row, bulkItems.value)
-        const baseline = row.needsNormalization ? row.normalizedSummary : row.summary
-        if (summary === baseline) continue
         const current = next.get(row.rowNumber)
+        const cleanedBulk = cleanItemsList(bulkItems.value)
+        const editedBase =
+          current?.summaryText != null
+            ? stripTrailingGroup(sanitizeSummaryText(current.summaryText) ?? '')
+            : undefined
+        const summary = composeSummary(row, cleanedBulk, editedBase)
+        const baseline = row.needsNormalization ? row.normalizedSummary : row.summary
+        if (summary === baseline && (current?.documentDate ?? null) === null) continue
         next.set(row.rowNumber, {
           row,
-          items: [...bulkItems.value],
-          summaryText: null,
+          items: [...cleanedBulk],
+          summaryText: editedBase !== undefined ? summary : null,
           sheetNumber: current?.sheetNumber ?? null,
           documentNumber: current?.documentNumber ?? null,
           numberLabel: current?.numberLabel ?? null,
+          documentDate: current?.documentDate ?? null,
         })
         applied++
       }
@@ -3116,6 +3851,7 @@ async function resetEdits(): Promise<void> {
   })
   if (!ok) return
   edits.value = new Map()
+  renunTypingNames.value = {}
   pushHistory()
   closeSummaryEditor()
   selected.value = new Set()
@@ -3168,18 +3904,30 @@ function applyBulk(): void {
       sheetNumber: null,
       documentNumber: null,
       numberLabel: null,
+      documentDate: null,
     }
-    const nextEdit: RowEdit = { ...current, items: bulkItems.value, summaryText: null }
-    const summary = composeSummary(row, nextEdit.items)
+    const cleanedBulk = cleanItemsList(bulkItems.value)
+    const editedBase =
+      current.summaryText != null
+        ? stripTrailingGroup(sanitizeSummaryText(current.summaryText) ?? '')
+        : undefined
+    const summary = composeSummary(row, cleanedBulk, editedBase)
+    const nextEdit: RowEdit = {
+      ...current,
+      items: cleanedBulk,
+      summaryText: editedBase !== undefined ? summary : null,
+    }
     const sheet = nextEdit.sheetNumber ?? row.sheetNumber
     const doc = nextEdit.documentNumber ?? row.documentNumber
     const num = nextEdit.numberLabel ?? row.numberLabel
+    const dateVal = nextEdit.documentDate ?? (row.documentDate || '')
     const baseline = row.needsNormalization ? row.normalizedSummary : row.summary
     if (
       summary !== baseline ||
       sheet !== row.sheetNumber ||
       doc !== row.documentNumber ||
-      num !== row.numberLabel
+      num !== row.numberLabel ||
+      dateVal !== (row.documentDate || '')
     ) {
       next.set(row.rowNumber, nextEdit)
       changesApplied.push({
@@ -3189,6 +3937,7 @@ function applyBulk(): void {
         sheetNumber: nextEdit.sheetNumber,
         documentNumber: nextEdit.documentNumber,
         numberLabel: nextEdit.numberLabel,
+        documentDate: nextEdit.documentDate ?? null,
       })
     } else {
       next.delete(row.rowNumber)
@@ -3260,6 +4009,7 @@ function normalizeSelected(): void {
       sheetNumber: nextEdit.sheetNumber,
       documentNumber: nextEdit.documentNumber,
       numberLabel: nextEdit.numberLabel,
+      documentDate: nextEdit.documentDate ?? null,
     })
     applied++
   }
@@ -3322,38 +4072,44 @@ async function inspect(): Promise<void> {
       void deleteSessionSilent(previousSession)
     }
 
-    session.value = data
-    rememberSession(data.sessionId, data.fileName)
-    loadHistory(data.fileName)
-    edits.value = new Map()
-    resetHistory()
-    selected.value = new Set()
-    bulkItems.value = []
-    previewRows.value = []
-    previewOpen.value = false
-    previewMode.value = 'full'
-    filteredPreview.value = null
-    resetScopeFilters()
-    pageSize.value = 20
-    files.value = []
-    closeSummaryEditor()
-    draftSavedAt.value = null
-    draftStatus.value = 'idle'
+    await applyInspectResponse(data)
 
     toast.success(
       'Đã đọc workbook',
       `${formatNumber(data.rowCount)} hồ sơ · ${formatNumber(data.missingSheetNumberCount)} dòng thiếu số tờ · ${formatNumber(data.normalizableCount)} dòng sai mở đầu.`,
     )
-
-    restoreDraft(data.fileName)
-    resetHistory()
-    await fetchRows()
-    await fetchYearReport()
   } catch (caught) {
     inspectError.value = errorMessage(caught)
   } finally {
     inspecting.value = false
   }
+}
+
+async function applyInspectResponse(data: SummaryInspectResponse): Promise<void> {
+  session.value = data
+  rememberSession(data.sessionId, data.fileName)
+  loadHistory(data.fileName)
+  edits.value = new Map()
+  renunTypingNames.value = {}
+  resetHistory()
+  selected.value = new Set()
+  bulkItems.value = []
+  previewRows.value = []
+  previewOpen.value = false
+  previewMode.value = 'full'
+  filteredPreview.value = null
+  resetScopeFilters()
+  pageSize.value = 20
+  files.value = []
+  closeSummaryEditor()
+  draftSavedAt.value = null
+  draftStatus.value = 'idle'
+
+  restoreDraft(data.fileName)
+  resetHistory()
+  await fetchRows()
+  await fetchYearReport()
+  loadResumeCandidates()
 }
 
 async function fetchYearReport(): Promise<void> {
@@ -3539,6 +4295,8 @@ function queryParams(): Record<string, string | number | boolean | null | undefi
 }
 
 async function fetchRows(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
   const active = session.value
   // Bộ lọc số chưa nhập đủ (chọn chế độ khoảng/số đơn mà để trống) thì không
   // gọi API — server trả 400. Bảng hiển thị hướng dẫn nhập số hồ sơ.
@@ -3615,6 +4373,7 @@ async function closeSession(): Promise<void> {
   rows.value = []
   total.value = 0
   edits.value = new Map()
+  renunTypingNames.value = {}
   selected.value = new Set()
   previewRows.value = []
   previewOpen.value = false
@@ -3642,6 +4401,8 @@ function goToPage(next: number): void {
 }
 
 async function openPreview(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
   const active = session.value
   if (!active) return
 
@@ -3672,6 +4433,8 @@ async function openPreview(): Promise<void> {
 }
 
 async function openFilteredPreview(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
   const active = session.value
   if (!active) return
 
@@ -3740,6 +4503,8 @@ function confirmExportName(): void {
 }
 
 async function doExportFull(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
   const active = session.value
   if (!active) return
 
@@ -3769,9 +4534,11 @@ async function doExportFull(): Promise<void> {
     )
     previewOpen.value = false
     saveToArchiveOpen.value = true
-    clearDraft()
-    draftSavedAt.value = null
-    draftStatus.value = 'idle'
+    saveDraft()
+    lastSyncedEditCount = -1
+    void syncServerDraft()
+    candidatePreviewEdits.value = {}
+    loadResumeCandidates()
   } catch (caught) {
     toast.error('Không xuất được file', errorMessage(caught))
   } finally {
@@ -3780,6 +4547,8 @@ async function doExportFull(): Promise<void> {
 }
 
 async function doExportFiltered(): Promise<void> {
+  flushAllPendingRenunTyping()
+  flushAllPendingServerCommits()
   const active = session.value
   if (!active || !scopeReady.value) return
 
@@ -3808,9 +4577,11 @@ async function doExportFiltered(): Promise<void> {
     )
     previewOpen.value = false
     saveToArchiveOpen.value = true
-    clearDraft()
-    draftSavedAt.value = null
-    draftStatus.value = 'idle'
+    saveDraft()
+    lastSyncedEditCount = -1
+    void syncServerDraft()
+    candidatePreviewEdits.value = {}
+    loadResumeCandidates()
   } catch (caught) {
     toast.error('Không xuất được bản lọc', errorMessage(caught))
   } finally {
@@ -4292,6 +5063,7 @@ function buildDraftPayload(): DraftPayload | null {
       sheetNumber: edit.sheetNumber,
       documentNumber: edit.documentNumber,
       numberLabel: edit.numberLabel,
+      documentDate: edit.documentDate ?? null,
     })),
   }
 }
@@ -4419,11 +5191,12 @@ async function restoreDraftAsync(fileName: string): Promise<void> {
       if (!entry?.row) continue
       next.set(entry.row.rowNumber, {
         row: entry.row,
-        items: entry.items ?? entry.row.items,
-        summaryText: entry.summaryText ?? null,
+        items: cleanItemsList(entry.items ?? entry.row.items),
+        summaryText: sanitizeSummaryText(entry.summaryText),
         sheetNumber: entry.sheetNumber ?? null,
         documentNumber: entry.documentNumber ?? null,
         numberLabel: entry.numberLabel ?? null,
+        documentDate: entry.documentDate ?? null,
       })
     }
 
@@ -4655,19 +5428,39 @@ watch(lastSummaryCellChanged, (evt) => {
   if (!evt || evt.sessionId !== session.value?.sessionId || evt.actor === myActorName.value) return
   const targetRow = rows.value.find((r) => r.rowNumber === evt.rowNumber)
   const existing = edits.value.get(evt.rowNumber)
-  const rowRef = targetRow ?? existing?.row
-  if (rowRef) {
-    const next = new Map(edits.value)
-    next.set(evt.rowNumber, {
-      row: rowRef,
-      items: evt.items,
-      summaryText: evt.summaryText,
-      sheetNumber: evt.sheetNumber,
-      documentNumber: evt.documentNumber,
-      numberLabel: evt.numberLabel,
-    })
-    edits.value = next
+  const cleanedItems = cleanItemsList(evt.items ?? [])
+  const cleanSummary = sanitizeSummaryText(evt.summaryText)
+  const rowRef: SummaryRowResponse = targetRow ?? existing?.row ?? {
+    rowNumber: evt.rowNumber,
+    year: null,
+    numberLabel: evt.numberLabel ?? '',
+    documentNumber: evt.documentNumber ?? '',
+    sheetNumber: evt.sheetNumber ?? '',
+    summary: cleanSummary ?? '',
+    baseSummary: stripTrailingGroup(cleanSummary ?? ''),
+    items: cleanedItems,
+    hasDocumentList: cleanedItems.length > 0,
+    hasKemTheo: /\(\s*kèm\s+theo\b/i.test(cleanSummary ?? ''),
+    hasFormula: false,
+    isBrokenSummary: false,
+    group: null,
+    type: null,
+    needsNormalization: false,
+    normalizedSummary: '',
+    normalizedBaseSummary: '',
+    documentDate: evt.documentDate ?? '',
   }
+  const next = new Map(edits.value)
+  next.set(evt.rowNumber, {
+    row: rowRef,
+    items: cleanedItems,
+    summaryText: cleanSummary,
+    sheetNumber: evt.sheetNumber ?? null,
+    documentNumber: evt.documentNumber ?? null,
+    numberLabel: evt.numberLabel ?? null,
+    documentDate: evt.documentDate ?? existing?.documentDate ?? null,
+  })
+  edits.value = next
   triggerRowFlash(evt.rowNumber)
   // Xoá trạng thái gõ của ô đó
   remoteTypingCells.value.delete(`${evt.rowNumber}:sheetNumber`)
@@ -4934,12 +5727,44 @@ onBeforeUnmount(() => {
           hint="Chọn workbook có sheet ML và cột Trích yếu nội dung"
         />
 
+        <!-- Tạo mới nhanh Thôi quốc tịch / Kết nối Google Sheet -->
+        <div class="row wrap" style="gap: 10px; align-items: stretch">
+          <button
+            class="btn btn-secondary"
+            type="button"
+            style="flex: 1 1 260px; justify-content: flex-start; padding: 12px 14px; text-align: left; border-color: #cbd5e1"
+            @click="renunciationModalOpen = true"
+          >
+            <Plus :size="18" style="color: var(--brand); flex-shrink: 0" />
+            <div style="margin-left: 4px">
+              <div style="font-weight: 600">Tạo bảng Thôi quốc tịch Việt Nam (Gen N dòng)</div>
+              <div class="hint" style="font-size: 12px; font-weight: 400">
+                Sinh nhanh N dòng chuẩn form Mục lục văn bản, nhập tay họ tên + chọn ngày siêu tốc
+              </div>
+            </div>
+          </button>
+          <button
+            class="btn btn-secondary"
+            type="button"
+            style="flex: 1 1 260px; justify-content: flex-start; padding: 12px 14px; text-align: left; border-color: #cbd5e1"
+            @click="googleSheetModalOpen = true"
+          >
+            <ExternalLink :size="18" style="color: #16a34a; flex-shrink: 0" />
+            <div style="margin-left: 4px">
+              <div style="font-weight: 600">Kết nối Link Google Sheet (VD: Sheet 204)</div>
+              <div class="hint" style="font-size: 12px; font-weight: 400">
+                Dán link chia sẻ Google Sheet để tự động tải và mở trực tiếp
+              </div>
+            </div>
+          </button>
+        </div>
+
         <div v-if="resumeCandidates.length > 0" class="summary-resume card">
           <div class="card-header">
             <div>
-              <div class="card-title">Phiên đang dở</div>
+              <div class="card-title">Bản nháp &amp; Phiên đang dở ({{ resumeCandidates.length }})</div>
               <div class="card-subtitle">
-                F5 hoặc mất kết nối cũng không mất — mở lại tại đây, không cần import.
+                F5 hoặc xuất xong vẫn còn nguyên — bấm vào bản nháp để xem ngay bên dưới hoặc mở lại để sửa tiếp.
               </div>
             </div>
           </div>
@@ -4947,23 +5772,69 @@ onBeforeUnmount(() => {
             <div
               v-for="candidate in resumeCandidates"
               :key="candidate.sessionId"
-              class="row-between"
-              style="padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px"
+              class="stack"
+              style="border: 1px solid var(--border); border-radius: 10px; overflow: hidden"
             >
-              <div style="min-width: 0">
-                <div class="truncate"><strong>{{ candidate.fileName }}</strong></div>
-                <div class="hint">
-                  {{ formatNumber(candidate.rowCount) }} hồ sơ · {{ new Date(candidate.createdAt).toLocaleString('vi-VN') }}
+              <div
+                class="row-between"
+                style="padding: 8px 10px; cursor: pointer"
+                @click="toggleCandidateInline(candidate)"
+              >
+                <div style="min-width: 0">
+                  <div class="truncate"><strong>{{ candidate.fileName }}</strong></div>
+                  <div class="hint">
+                    {{ formatNumber(candidate.rowCount) }} hồ sơ · {{ new Date(candidate.createdAt).toLocaleString('vi-VN') }}
+                  </div>
+                </div>
+                <div class="row" style="gap: 6px">
+                  <button
+                    class="btn btn-ghost btn-sm"
+                    type="button"
+                    @click.stop="toggleCandidateInline(candidate)"
+                  >
+                    {{ expandedCandidateId === candidate.sessionId ? 'Thu gọn' : 'Xem bên dưới' }}
+                  </button>
+                  <button
+                    class="btn btn-secondary btn-sm"
+                    type="button"
+                    :disabled="resuming"
+                    @click.stop="openResumeCandidate(candidate)"
+                  >
+                    {{ resuming ? 'Đang mở...' : 'Mở lại' }}
+                  </button>
                 </div>
               </div>
-              <button
-                class="btn btn-secondary btn-sm"
-                type="button"
-                :disabled="resuming"
-                @click="openResumeCandidate(candidate)"
+              <div
+                v-if="expandedCandidateId === candidate.sessionId"
+                style="padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg)"
               >
-                {{ resuming ? 'Đang mở...' : 'Mở lại' }}
-              </button>
+                <div v-if="candidatePreviewLoading && !candidatePreviewEdits[candidate.sessionId]" class="hint">
+                  Đang tải dữ liệu bản nháp...
+                </div>
+                <div v-else-if="(candidatePreviewEdits[candidate.sessionId] ?? []).length === 0" class="hint">
+                  Chưa có dòng sửa riêng — bấm "Mở lại" để xem toàn bộ {{ formatNumber(candidate.rowCount) }} dòng.
+                </div>
+                <div v-else class="table-wrap" style="max-height: 220px; overflow: auto">
+                  <table class="table table-hover summary-table" style="font-size: 12px">
+                    <thead>
+                      <tr>
+                        <th style="width: 64px">Dòng</th>
+                        <th style="width: 100px">Ngày</th>
+                        <th>Trích yếu đã sửa</th>
+                        <th style="width: 220px">Danh mục</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="ed in candidatePreviewEdits[candidate.sessionId]" :key="ed.rowNumber">
+                        <td><strong>#{{ ed.rowNumber }}</strong></td>
+                        <td>{{ ed.documentDate || '—' }}</td>
+                        <td>{{ ed.summaryText || '—' }}</td>
+                        <td>{{ (ed.items ?? []).join(', ') || '—' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -5099,6 +5970,44 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="row wrap">
+            <button
+              class="btn btn-secondary btn-sm"
+              type="button"
+              title="Copy toàn bộ bảng hiện tại (chuẩn 7 cột Mục lục văn bản) để dán thẳng vào Excel / Google Sheet"
+              @click="copyTableToClipboard"
+            >
+              <Copy :size="14" />
+              Copy bảng (Excel/GG Sheet)
+            </button>
+            <button
+              v-if="isThoiQuocTichSession"
+              class="btn btn-sm"
+              :class="rapidRenunciationMode ? 'btn-primary' : 'btn-secondary'"
+              type="button"
+              title="Bật/tắt khung nhập tay họ tên + ngày tháng siêu tốc ngay trên từng dòng"
+              @click="rapidRenunciationMode = !rapidRenunciationMode"
+            >
+              <Zap :size="14" />
+              {{ rapidRenunciationMode ? 'Nhập nhanh Thôi QT: Bật' : 'Nhập nhanh Thôi QT: Tắt' }}
+            </button>
+            <button
+              class="btn btn-secondary btn-sm"
+              type="button"
+              title="Tạo bảng Thôi quốc tịch mới (Gen N dòng)"
+              @click="renunciationModalOpen = true"
+            >
+              <Plus :size="14" />
+              Gen Thôi quốc tịch
+            </button>
+            <button
+              class="btn btn-secondary btn-sm"
+              type="button"
+              title="Nhập trực tiếp từ link Google Sheet"
+              @click="googleSheetModalOpen = true"
+            >
+              <ExternalLink :size="14" />
+              Google Sheet
+            </button>
             <button
               v-if="isAdmin && (!activeTeamSession || activeTeamSession.sessionId !== session.sessionId)"
               class="btn btn-secondary btn-sm"
@@ -5500,7 +6409,7 @@ onBeforeUnmount(() => {
             </button>
             <div v-if="catalogPresets.length > 0" class="row wrap" style="gap: 4px; align-items: center">
               <button
-                v-for="p in catalogPresets.slice(0, 3)"
+                v-for="p in catalogPresets.slice(0, 4)"
                 :key="'quick-m-' + p.id"
                 class="btn btn-secondary btn-xs"
                 type="button"
@@ -5510,6 +6419,28 @@ onBeforeUnmount(() => {
                 {{ p.name }}
               </button>
             </div>
+            <button
+              v-if="isCaiChinhSession"
+              class="btn btn-secondary btn-xs"
+              type="button"
+              style="background-color: #fef3c7; color: #92400e; border-color: #fde68a; font-weight: 600"
+              title="Đơn xin điều chỉnh, Phiếu đề xuất, CMND (3 giấy tờ luôn luôn có trong cải chính)"
+              @click="bulkApplyStandardCaiChinh(true)"
+            >
+              <Star :size="12" style="color: #d97706" />
+              Bộ Cải chính 3 món (Đơn điều chỉnh, Phiếu đề xuất, CMND)
+            </button>
+            <button
+              v-if="isThoiQuocTichSession"
+              class="btn btn-secondary btn-xs"
+              type="button"
+              style="background-color: #dcfce7; color: #166534; border-color: #bbf7d0; font-weight: 600"
+              title="Chọn sẵn bộ giấy tờ chuẩn Thôi quốc tịch Việt Nam"
+              @click="bulkApplyStandardThoiQuocTich"
+            >
+              <Star :size="12" style="color: #16a34a" />
+              Bộ Thôi quốc tịch chuẩn
+            </button>
           </div>
 
           <div v-if="rowsError" class="alert alert-danger">
@@ -5539,7 +6470,19 @@ onBeforeUnmount(() => {
               <!-- Các bộ mẫu do Admin cấu hình -->
               <div class="row wrap" style="gap: 6px; align-items: center">
                 <button
-                  v-if="catalogPresets.length === 0"
+                  v-if="isCaiChinhSession"
+                  class="btn btn-secondary btn-sm"
+                  type="button"
+                  style="background-color: #fef3c7; color: #92400e; border-color: #fde68a; font-weight: 600"
+                  :disabled="bulkApplying"
+                  title="Bộ Cải chính cốt lõi: Đơn xin điều chỉnh, Phiếu đề xuất, CMND"
+                  @click="bulkApplyStandardCaiChinh(true)"
+                >
+                  <Star :size="14" style="color: #d97706" />
+                  Bộ Cải chính (3 món)
+                </button>
+                <button
+                  v-if="!isCaiChinhSession && catalogPresets.length === 0"
                   class="btn btn-secondary btn-sm"
                   type="button"
                   :disabled="bulkApplying"
@@ -5842,14 +6785,66 @@ onBeforeUnmount(() => {
                         </div>
                       </td>
                       <td>
+                        <!-- Chế độ nhập tay gọn, khoa học cho Thôi quốc tịch: Danh xưng + Họ tên (1 hàng) · Ngày VB + Lịch chuẩn hệ thống + Áp xuống dưới (1 hàng) -->
+                        <div
+                          v-if="rapidRenunciationMode && (isThoiQuocTichRow(row) || isThoiQuocTichSession)"
+                          class="renun-entry-box"
+                        >
+                          <div class="renun-name-row">
+                            <div class="renun-seg" role="group" aria-label="Danh xưng">
+                              <button
+                                v-for="hon in (['ông (bà)', 'ông', 'bà'] as const)"
+                                :key="hon"
+                                type="button"
+                                class="renun-seg-btn"
+                                :class="{ 'is-active': renunHonorificFor(row) === hon }"
+                                @click="updateRenunciationPart(row, hon, renunNameValueFor(row), false, true)"
+                              >
+                                {{ hon }}
+                              </button>
+                            </div>
+                            <input
+                              :value="renunNameValueFor(row)"
+                              :data-renun-name-row="row.rowNumber"
+                              type="text"
+                              class="input renun-name-input"
+                              placeholder="Nhập họ tên (Enter = xuống dòng)..."
+                              @focus="onRenunNameFocus(row)"
+                              @input="onRenunNameInput(row, $event)"
+                              @change="onRenunNameCommit(row, $event, false)"
+                              @keydown.enter.prevent="onRenunNameCommit(row, $event, true)"
+                            />
+                          </div>
+                          <div class="renun-date-row">
+                            <span class="renun-date-label">Ngày VB</span>
+                            <div class="renun-date-picker">
+                              <AppDatePicker
+                                compact
+                                :model-value="dateFor(row)"
+                                :aria-label="`Ngày văn bản dòng ${row.rowNumber}`"
+                                @update:model-value="(val) => commit(row, { documentDate: val }, { skipHistory: true })"
+                                @change="(val) => commit(row, { documentDate: val }, { immediateSync: true })"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              class="renun-apply-btn"
+                              title="Chép ngày này xuống các dòng bên dưới"
+                              @click="applyDateDown(row)"
+                            >
+                              ↓ Áp xuống dưới
+                            </button>
+                          </div>
+                        </div>
+
                         <div
                           class="summary-base is-editable"
-                          :title="`${summaryFor(row)} — Bấm để sửa`"
+                          :title="`${renunPreviewSummaryFor(row)} — Bấm để sửa`"
                           role="button"
                           tabindex="0"
                           @click="openSummaryEditor(row)"
                           @keydown.enter="openSummaryEditor(row)"
-                        >{{ summaryFor(row) }}</div>
+                        >{{ renunPreviewSummaryFor(row) }}</div>
                         <div class="summary-meta">
                           <span v-if="row.hasDocumentList" class="badge badge-info">
                             Đã có {{ itemsFor(row).length }} mục
@@ -5899,7 +6894,7 @@ onBeforeUnmount(() => {
 
                         <div class="quick-chips" title="Bấm 1 lần để thêm/gỡ mục — bấm C để chép như dòng trên">
                           <button
-                            v-for="item in quickChipItems"
+                            v-for="item in quickChipItemsForRow(row)"
                             :key="item"
                             type="button"
                             class="quick-chip"
@@ -6122,6 +7117,117 @@ onBeforeUnmount(() => {
             <div class="grow">
               Chọn năm, kiểm tra dữ liệu thiếu rồi tải về. Mỗi năm một file .xlsm (đóng gói .zip)
               hoặc gộp tất cả vào một .xlsm. Macro in/lọc được chèn sẵn.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="resumeCandidates.length > 0" class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Bản nháp &amp; Phiên đã lưu ({{ resumeCandidates.length }})</div>
+            <div class="card-subtitle">
+              Các file đã xuất hoặc đang làm dở được tự động giữ lại. Bấm vào từng bản nháp để xem nội dung ngay bên dưới hoặc mở lên bảng chính.
+            </div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" @click="loadResumeCandidates">
+            <RefreshCw :size="14" />
+            Cập nhật
+          </button>
+        </div>
+        <div class="card-body stack" style="gap: 10px">
+          <div
+            v-for="candidate in resumeCandidates"
+            :key="candidate.sessionId"
+            class="stack"
+            style="border: 1px solid var(--border); border-radius: 10px; overflow: hidden"
+          >
+            <div
+              class="row-between wrap"
+              style="padding: 10px 12px; cursor: pointer; background: var(--surface)"
+              @click="toggleCandidateInline(candidate)"
+            >
+              <div style="min-width: 0">
+                <div class="row wrap" style="gap: 6px; align-items: center">
+                  <strong>{{ candidate.fileName }}</strong>
+                  <span v-if="session?.sessionId === candidate.sessionId" class="badge badge-info">Đang mở</span>
+                </div>
+                <div class="hint">
+                  {{ formatNumber(candidate.rowCount) }} hồ sơ · {{ new Date(candidate.createdAt).toLocaleString('vi-VN') }}
+                </div>
+              </div>
+              <div class="row" style="gap: 6px">
+                <button
+                  class="btn btn-ghost btn-sm"
+                  type="button"
+                  @click.stop="toggleCandidateInline(candidate)"
+                >
+                  {{ expandedCandidateId === candidate.sessionId ? 'Thu gọn' : 'Xem bên dưới' }}
+                </button>
+                <button
+                  class="btn btn-secondary btn-sm"
+                  type="button"
+                  :disabled="resuming"
+                  @click.stop="openResumeCandidate(candidate)"
+                >
+                  {{ session?.sessionId === candidate.sessionId ? 'Đang mở' : resuming ? 'Đang mở...' : 'Mở làm tiếp' }}
+                </button>
+              </div>
+            </div>
+
+            <div
+              v-if="expandedCandidateId === candidate.sessionId"
+              style="padding: 10px 12px; border-top: 1px solid var(--border); background: var(--bg)"
+            >
+              <div v-if="candidatePreviewLoading && !candidatePreviewEdits[candidate.sessionId]" class="hint">
+                Đang tải dữ liệu bản nháp...
+              </div>
+              <div v-else-if="(candidatePreviewEdits[candidate.sessionId] ?? []).length === 0" class="row-between wrap" style="gap: 8px">
+                <span class="hint">Phiên này chưa có dòng sửa riêng hoặc toàn bộ dữ liệu nằm sẵn trong file gốc ({{ formatNumber(candidate.rowCount) }} dòng).</span>
+                <button
+                  class="btn btn-primary btn-xs"
+                  type="button"
+                  :disabled="resuming"
+                  @click="openResumeCandidate(candidate)"
+                >
+                  Mở file này lên bảng
+                </button>
+              </div>
+              <div v-else class="stack" style="gap: 8px">
+                <div class="row-between wrap">
+                  <span class="hint">
+                    Có <strong>{{ formatNumber(candidatePreviewEdits[candidate.sessionId]!.length) }}</strong> dòng đã chỉnh sửa được lưu:
+                  </span>
+                  <button
+                    class="btn btn-primary btn-xs"
+                    type="button"
+                    :disabled="resuming"
+                    @click="openResumeCandidate(candidate)"
+                  >
+                    Mở toàn bộ lên bảng chính
+                  </button>
+                </div>
+                <div class="table-wrap" style="max-height: 280px; overflow: auto">
+                  <table class="table table-hover summary-table" style="font-size: 12px">
+                    <thead>
+                      <tr>
+                        <th style="width: 70px">Dòng</th>
+                        <th style="width: 105px">Ngày</th>
+                        <th>Trích yếu đã sửa</th>
+                        <th style="width: 240px">Danh mục</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="ed in candidatePreviewEdits[candidate.sessionId]" :key="ed.rowNumber">
+                        <td><strong>#{{ ed.rowNumber }}</strong></td>
+                        <td>{{ ed.documentDate || '—' }}</td>
+                        <td>{{ ed.summaryText || '—' }}</td>
+                        <td>{{ (ed.items ?? []).join(', ') || '—' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -7605,5 +8711,280 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </aside>
+
+    <!-- Modal: Tạo mới / Gen N dòng Thôi quốc tịch Việt Nam -->
+    <div v-if="renunciationModalOpen" class="modal-backdrop" @click.self="renunciationModalOpen = false">
+      <div class="modal" style="max-width: 680px">
+        <div class="modal-header">
+          <div>
+            <div class="modal-title">Tạo bảng Thôi quốc tịch Việt Nam (Chuẩn Mục lục văn bản)</div>
+            <div class="hint">Sinh tự động N dòng đúng form để nhập tay siêu tốc hoặc xuất/copy thẳng sang Excel & Google Sheet</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" @click="renunciationModalOpen = false">
+            <X :size="16" />
+          </button>
+        </div>
+
+        <div class="modal-body stack" style="gap: 12px">
+          <div>
+            <span class="label" style="display: block; margin-bottom: 6px">Số dòng muốn gen</span>
+            <div class="row wrap" style="gap: 6px; align-items: center">
+              <button
+                v-for="cnt in [10, 20, 30, 50, 100]"
+                :key="cnt"
+                type="button"
+                class="btn btn-sm"
+                :class="renunForm.rowCount === cnt ? 'btn-primary' : 'btn-secondary'"
+                @click="renunForm.rowCount = cnt"
+              >
+                {{ cnt }} dòng
+              </button>
+              <input
+                v-model.number="renunForm.rowCount"
+                type="number"
+                min="1"
+                max="500"
+                class="input input-sm"
+                style="width: 90px"
+                placeholder="Số khác..."
+              />
+            </div>
+          </div>
+
+          <div class="row wrap" style="gap: 10px">
+            <label class="field" style="flex: 1 1 140px">
+              <span class="label">Hồ sơ số</span>
+              <input v-model="renunForm.dossierNumber" class="input input-sm" type="text" placeholder="01" />
+            </label>
+            <label class="field" style="flex: 1 1 110px">
+              <span class="label">Năm</span>
+              <input v-model.number="renunForm.year" class="input input-sm" type="number" />
+            </label>
+            <label class="field" style="flex: 1 1 160px">
+              <span class="label">Ngày tháng năm mặc định</span>
+              <AppDatePicker v-model="renunForm.defaultDate" aria-label="Ngày tháng năm mặc định" />
+            </label>
+          </div>
+
+          <div class="row wrap" style="gap: 10px">
+            <label class="field" style="flex: 2 1 260px">
+              <span class="label">Mẫu mở đầu câu</span>
+              <input v-model="renunForm.prefix" class="input input-sm" type="text" />
+            </label>
+            <label class="field" style="flex: 1 1 130px">
+              <span class="label">Danh xưng mặc định</span>
+              <select v-model="renunForm.honorific" class="input input-sm">
+                <option value="ông (bà)">ông (bà)</option>
+                <option value="ông">ông</option>
+                <option value="bà">bà</option>
+              </select>
+            </label>
+            <label class="field" style="flex: 1 1 150px">
+              <span class="label">Tác giả văn bản</span>
+              <input v-model="renunForm.author" class="input input-sm" type="text" />
+            </label>
+          </div>
+
+          <div>
+            <span class="label" style="display: block; margin-bottom: 4px">Giấy tờ kèm theo mặc định trong ngoặc (...)</span>
+            <SummaryItemPicker
+              v-model="renunForm.defaultItems"
+              :catalog="session?.catalog ?? STANDARD_THOI_QUOC_TICH"
+              placeholder="Chọn bộ giấy tờ kèm theo mặc định..."
+            />
+          </div>
+
+          <label class="field">
+            <span class="label">Dán danh sách họ tên hàng loạt (tùy chọn — mỗi dòng 1 tên, bỏ trống nếu muốn tự nhập tay từng dòng)</span>
+            <textarea
+              v-model="renunForm.seedNamesText"
+              class="input"
+              rows="3"
+              placeholder="VD:&#10;Chương Nhục Chánh&#10;Ông Nguyễn Văn Minh&#10;Bà Trần Thị Lan Anh"
+            />
+          </label>
+
+          <label class="row" style="gap: 8px; align-items: center; cursor: pointer">
+            <input v-model="renunForm.includeSampleData" type="checkbox" :disabled="renunForm.seedNamesText.trim().length > 0" />
+            <span>Tự điền dữ liệu mẫu ngẫu nhiên (tên Việt Nam, số QĐ, số tờ) để xem thử / kiểm thử</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-secondary" type="button" @click="renunciationModalOpen = false">Huỷ</button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="generatingRenunciation"
+            @click="submitGenerateRenunciation"
+          >
+            <Sparkles :size="15" />
+            {{ generatingRenunciation ? 'Đang tạo bảng...' : `Tạo ${renunForm.rowCount} dòng ngay` }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Kết nối trực tiếp Link Google Sheet -->
+    <div v-if="googleSheetModalOpen" class="modal-backdrop" @click.self="googleSheetModalOpen = false">
+      <div class="modal" style="max-width: 560px">
+        <div class="modal-header">
+          <div>
+            <div class="modal-title">Kết nối trực tiếp Link Google Sheet</div>
+            <div class="hint">Tự động tải bảng tính Google Sheet vào công cụ Trích yếu</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" @click="googleSheetModalOpen = false">
+            <X :size="16" />
+          </button>
+        </div>
+
+        <div class="modal-body stack" style="gap: 12px">
+          <label class="field">
+            <span class="label">Link Google Sheet</span>
+            <input
+              v-model="googleSheetForm.url"
+              class="input"
+              type="url"
+              placeholder="https://docs.google.com/spreadsheets/d/..."
+            />
+          </label>
+          <label class="field">
+            <span class="label">Tên Sheet muốn đọc (để trống nếu đọc theo tab đang mở hoặc tab chính)</span>
+            <input
+              v-model="googleSheetForm.sheetName"
+              class="input"
+              type="text"
+              placeholder="Ví dụ: 204"
+            />
+          </label>
+          <div class="alert alert-info" style="font-size: 12px">
+            <Info :size="15" />
+            <div>
+              Đảm bảo Google Sheet đã bật <strong>Chia sẻ &rarr; Bất kỳ ai có đường liên kết &rarr; Người xem</strong> để máy chủ tải được trực tiếp.
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-secondary" type="button" @click="googleSheetModalOpen = false">Huỷ</button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="importingGoogleSheet"
+            @click="submitImportGoogleSheet"
+          >
+            <ExternalLink :size="15" />
+            {{ importingGoogleSheet ? 'Đang tải về...' : 'Tải & Mở bảng ngay' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.renun-entry-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-bottom: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.renun-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.renun-seg {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.renun-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.renun-seg-btn:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.renun-seg-btn.is-active {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.renun-name-input {
+  flex: 1 1 200px;
+  min-width: 170px;
+  height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  border-radius: 7px;
+}
+
+.renun-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.renun-date-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.renun-date-picker {
+  width: 142px;
+  flex: none;
+}
+
+.renun-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.renun-apply-btn:hover {
+  border-color: var(--brand);
+  color: var(--brand-text);
+  background: var(--brand-soft);
+}
+</style>

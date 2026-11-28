@@ -35,6 +35,9 @@ public sealed class SummaryWorkbook
     /// <summary>Cột số hồ sơ dùng để lọc/sắp xếp; mặc định B.</summary>
     public string NumberColumn { get; init; } = "B";
 
+    /// <summary>Cột ngày tháng năm văn bản; mặc định E.</summary>
+    public string DateColumn { get; init; } = "E";
+
     public IReadOnlyList<string> Catalog { get; init; } = Array.Empty<string>();
 
     /// <summary>
@@ -93,7 +96,8 @@ public sealed record SummarySheetInfo(
     string SheetNumberColumn,
     string? SheetNumberHeader,
     string DocumentNumberColumn,
-    string NumberColumn);
+    string NumberColumn,
+    string DateColumn = "E");
 
 /// <summary>Một dòng hồ sơ trong sheet ML.</summary>
 public sealed class SummaryRow
@@ -141,6 +145,9 @@ public sealed class SummaryRow
 
     /// <summary>True khi ngoặc cuối được nhận diện là danh mục giấy tờ.</summary>
     public bool HasDocumentList { get; init; }
+
+    /// <summary>True khi phần danh mục trong ngoặc gốc có tiền tố "kèm theo".</summary>
+    public bool HasKemTheo { get; init; }
 
     public bool HasFormula { get; init; }
 
@@ -215,7 +222,8 @@ public sealed record SummaryChange(
     string? SummaryText = null,
     string? SheetNumber = null,
     string? DocumentNumber = null,
-    string? NumberLabel = null);
+    string? NumberLabel = null,
+    string? DocumentDate = null);
 
 public sealed record SummaryPreviewRow(
     int RowNumber,
@@ -233,7 +241,22 @@ public sealed record SummaryPreviewRow(
     string? OriginalNumberLabel = null,
     bool NumberLabelChanged = false,
     string SheetName = "",
-    int SourceRowNumber = 0);
+    int SourceRowNumber = 0,
+    string? DocumentDate = null,
+    string? OriginalDocumentDate = null,
+    bool DocumentDateChanged = false);
+
+public sealed record SummaryGenerateRenunciationOptions(
+    int RowCount = 20,
+    int? Year = null,
+    string? DefaultDate = null,
+    string? DossierNumber = null,
+    string? Prefix = null,
+    string? Honorific = null,
+    string? Author = null,
+    IReadOnlyList<string>? DefaultItems = null,
+    IReadOnlyList<string>? SeedNames = null,
+    bool IncludeSampleData = false);
 
 public sealed record SummaryExportResult(
     byte[] Content,
@@ -266,6 +289,11 @@ public interface ISummaryToolService
     Task<SummaryWorkbook> CreateSessionAsync(
         Stream content,
         string fileName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Tạo mới workbook Mục lục văn bản Thôi quốc tịch Việt Nam (gen N dòng) và mở thành phiên làm việc.</summary>
+    Task<SummaryWorkbook> CreateRenunciationSessionAsync(
+        SummaryGenerateRenunciationOptions options,
         CancellationToken cancellationToken = default);
 
     SummaryWorkbook? GetSession(Guid sessionId);

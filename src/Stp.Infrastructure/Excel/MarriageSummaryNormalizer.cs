@@ -13,7 +13,7 @@ internal static class MarriageSummaryNormalizer
 
     private static readonly Regex MarriagePrefixPattern = new(
         @"^\s*(?:"
-        + @"Hồ\s+sơ\s+(?:về\s+việc\s+)?đăng\s+ký\s+kết\s+hôn"
+        + @"Hồ\s+sơ\s+(?:về\s+việc\s+|về\s+)?đăng\s+ký\s+kết\s+hôn"
         + @"(?:\s+(?:có\s+yếu\s+tố\s+nước\s+ngoài|với\s+người\s+nước\s+ngoài))?"
         + @"|Quyết\s+định\s+về\s+việc\s+cho\s+phép\s+công\s+(?:nhân|dân)\s+Việt\s+Nam\s+đăng\s+ký\s+kết\s+hôn\s+với\s+người\s+nước\s+ngoài"
         + @"|Về\s+việc\s+đăng\s+ký\s+kết\s+hôn(?:\s+(?:có\s+yếu\s+tố\s+nước\s+ngoài|với\s+người\s+nước\s+ngoài))?"
@@ -22,6 +22,14 @@ internal static class MarriageSummaryNormalizer
 
     private static readonly Regex HoSoVeViecPattern = new(
         @"^\s*Hồ\s+sơ\s+về\s+việc\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex HoSoVePattern = new(
+        @"^\s*Hồ\s+sơ\s+về\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex HoSoActionPattern = new(
+        @"^\s*Hồ\s+sơ\s+(?<action>đăng\s+ký|xác\s+nhận|cấp|ghi\s+chú|trích\s+lục)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex SeparatorPattern = new(
@@ -70,6 +78,18 @@ internal static class MarriageSummaryNormalizer
         if (HoSoVeViecPattern.IsMatch(trimmed))
         {
             return HoSoVeViecPattern.Replace(trimmed, "Về việc", 1);
+        }
+
+        // 3. Nhóm hồ sơ có chữ "Hồ sơ về" -> đổi thành "Về việc"
+        if (HoSoVePattern.IsMatch(trimmed))
+        {
+            return HoSoVePattern.Replace(trimmed, "Về việc", 1);
+        }
+
+        // 4. Nhóm hồ sơ bắt đầu bằng "Hồ sơ [hành động]" -> đổi thành "Về việc [hành động]"
+        if (HoSoActionPattern.IsMatch(trimmed))
+        {
+            return HoSoActionPattern.Replace(trimmed, "Về việc ${action}", 1);
         }
 
         return trimmed;

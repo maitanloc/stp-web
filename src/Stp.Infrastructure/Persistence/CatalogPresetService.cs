@@ -192,6 +192,31 @@ public sealed class CatalogPresetService : ICatalogPresetService
                 CreatedAt: now,
                 UpdatedAt: now),
             new(
+                Guid.Parse("55555555-5555-5555-5555-555555555555"),
+                "Bộ Cải chính chuẩn",
+                "Cải chính hộ tịch",
+                new[]
+                {
+                    "đơn xin điều chỉnh",
+                    "phiếu đề xuất",
+                    "CMND",
+                    "trích lục khai sinh",
+                    "giấy khai sinh",
+                    "hộ khẩu",
+                    "nhân khẩu đăng ký thường trú",
+                    "học bạ",
+                    "bằng tốt nghiệp",
+                    "giấy chứng nhận kết hôn",
+                    "biên bản xác minh",
+                    "giấy cam đoan",
+                    "bản tự khai",
+                    "tờ trình"
+                },
+                IsDefault: true,
+                Order: 2,
+                CreatedAt: now,
+                UpdatedAt: now),
+            new(
                 Guid.Parse("22222222-2222-2222-2222-222222222222"),
                 "Bộ hồ sơ Khai sinh",
                 "Đăng ký khai sinh",
@@ -203,7 +228,7 @@ public sealed class CatalogPresetService : ICatalogPresetService
                     "sổ hộ khẩu"
                 },
                 IsDefault: false,
-                Order: 2,
+                Order: 3,
                 CreatedAt: now,
                 UpdatedAt: now),
             new(
@@ -217,7 +242,7 @@ public sealed class CatalogPresetService : ICatalogPresetService
                     "sổ hộ khẩu"
                 },
                 IsDefault: false,
-                Order: 3,
+                Order: 4,
                 CreatedAt: now,
                 UpdatedAt: now),
             new(
@@ -232,7 +257,31 @@ public sealed class CatalogPresetService : ICatalogPresetService
                     "căn cước công dân của cha mẹ"
                 },
                 IsDefault: false,
-                Order: 4,
+                Order: 5,
+                CreatedAt: now,
+                UpdatedAt: now),
+            new(
+                Guid.Parse("66666666-6666-6666-6666-666666666666"),
+                "Bộ hồ sơ Thôi quốc tịch Việt Nam",
+                "Thôi quốc tịch Việt Nam",
+                new[]
+                {
+                    "đơn xin thôi quốc tịch",
+                    "bản khai lý lịch",
+                    "CMND",
+                    "passport",
+                    "phiếu lý lịch tư pháp",
+                    "đơn xin xác nhận",
+                    "thông báo",
+                    "giấy khai sinh",
+                    "đơn xin xác nhận thường trú",
+                    "giấy ủy quyền",
+                    "đơn ưng thuận cho con thôi quốc tịch",
+                    "tờ trình",
+                    "phiếu đề xuất"
+                },
+                IsDefault: true,
+                Order: 3,
                 CreatedAt: now,
                 UpdatedAt: now)
         };

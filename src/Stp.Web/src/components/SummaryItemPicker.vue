@@ -35,9 +35,13 @@ const dropUp = ref(false)
 const position = ref({ top: 0, left: 0, width: 360 })
 const activeIndex = ref(-1)
 
-const selectedKeys = computed(() => new Set(props.modelValue.map(normalizeText)))
+const selectedKeys = computed(() => {
+  if (!open.value) return new Set<string>()
+  return new Set(props.modelValue.map(normalizeText))
+})
 
 const options = computed(() => {
+  if (!open.value) return []
   const items = [...props.catalog]
   for (const item of props.modelValue) {
     if (!items.some((existing) => normalizeText(existing) === normalizeText(item))) {
@@ -156,13 +160,20 @@ const label = computed(() => {
   return `${props.modelValue.length} loại giấy tờ`
 })
 
+const pickerNormCache = new Map<string, string>()
+
 function normalizeText(value: string): string {
-  return value
+  const cached = pickerNormCache.get(value)
+  if (cached !== undefined) return cached
+  const out = value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
+  if (pickerNormCache.size > 2000) pickerNormCache.clear()
+  pickerNormCache.set(value, out)
+  return out
 }
 
 function toggle(item: string): void {

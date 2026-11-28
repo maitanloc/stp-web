@@ -114,3 +114,4 @@ class SoundEngine {
 }
 
 export const SFX = new SoundEngine();
+export const sfx = SFX;
