@@ -141,3 +141,10 @@
   - 89/89 tests passed (100%).
   - Dữ liệu thật 67.718 hồ sơ trong SQL Server `StpArchive` bảo toàn nguyên vẹn.
   - Service API và tunnel ngrok `https://mangle-tastiness-french.ngrok-free.dev` hoạt động liên tục, ổn định 200 OK.
+
+## STP Smart Entry — 23/12/2026
+- Route /bien-muc-nhanh độc lập với import Excel và đồng bộ cloud cũ. Chép mặc định duy nhất trích yếu D. Không ghi Sheets. Chỉ thêm lịch sử và chuyển dòng sau khi clipboard thành công.
+- A–C cấu hình năm độc lập E–AD cấu hình loại. Giữ vị trí G–K, KS có tên ở 1, ngày sinh ở 4, giữ nguyên ông/bà. CC chỉ nối “ cho con ” khi có tên, phân cách nhiều con bằng dấu chấm phẩy.
+- Không áp bộ ĐKKH cho loại khác. Danh mục là gợi ý. Đảo chỉ hoán vị giấy đã chọn. Cấm đưa thông tin nguồn, ghi chú nội bộ hay biến chưa thay vào kết quả.
+- Hàng mẫu chưa hoàn thành không dùng làm chứng cứ. Xem docs/business-rules/document-templates.md về phạm vi năm và khác biệt giữa các tab. Không suy diễn công thức D25 khi ô trống.
+- Không chuyển ô trong lúc bộ gõ đang composition. Dùng chung form khi mở cửa sổ nổi. Không gửi dữ liệu theo từng phím gõ. Chỉ dùng danh tính cookie StpTeam ở server cho dữ liệu cá nhân.
