@@ -1,42 +1,43 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { clean, inc, date, ranges, parse } from './engine'
-import type { Row, Template } from './engine'
-defineEmits<{ done: [] }>()
+import { ref, computed } from 'vue';
+import { clean, inc, date, ranges, parse } from './engine';
+import type { Row, Template } from './engine';
+defineEmits<{ done: [] }>();
 const props = defineProps<{
-  write: (s: string) => Promise<boolean>
-  t: Template
-  original: string
-}>()
-const row = defineModel<Row>({ required: true })
-const snippets = defineModel<string[]>('snippets', {required:true})
-const left = ref(''), right = ref('')
-const field = ref(props.t.fields[0]!.key)
+  write: (s: string) => Promise<boolean>;
+  t: Template;
+  original: string;
+}>();
+const row = defineModel<Row>({ required: true });
+const snippets = defineModel<string[]>('snippets', { required: true });
+const left = ref(''),
+  right = ref('');
+const field = ref(props.t.fields[0]!.key);
 const find = ref(''),
   replacement = ref(''),
   starts = ref(''),
   last = ref(''),
-  count = ref('')
+  count = ref('');
 const result = computed(() => {
   try {
-    const a = starts.value.trim().split(/\r?\n/)
+    const a = starts.value.trim().split(/\r?\n/);
     return {
       data: ranges(
         starts.value,
         last.value || (count.value ? inc(a.at(-1)!, +count.value - 1) : ''),
       ).join('\n'),
-    }
+    };
   } catch (e) {
-    return { error: String(e) }
+    return { error: String(e) };
   }
-})
+});
 function transform(fn: (s: string) => string) {
-  row.value.values[field.value] = fn(row.value.values[field.value] || '')
+  row.value.values[field.value] = fn(row.value.values[field.value] || '');
 }
 function title(s: string) {
   return clean(s)
     .toLocaleLowerCase('vi')
-    .replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase())
+    .replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase());
 }
 </script>
 <template>
@@ -78,17 +79,39 @@ function title(s: string) {
   <details>
     <summary>Tách, ghép, so sánh và lưu đoạn mẫu</summary>
     <div class="grid">
-      <textarea v-model="left" placeholder="Họ và tên hoặc đoạn thứ nhất"></textarea>
+      <textarea
+        v-model="left"
+        placeholder="Họ và tên hoặc đoạn thứ nhất"
+      ></textarea>
       <textarea v-model="right" placeholder="Tên hoặc đoạn thứ hai"></textarea>
     </div>
     <div class="line">
-      <button @click="right=clean(left).split(' ').pop()||''; left=clean(left).split(' ').slice(0,-1).join(' ')">Tách tên cuối</button>
-      <button @click="transform(()=>clean(left+' '+right))">Ghép vào trường</button>
-      <button @click="row.number=clean(row.number).replace(/\s*\/\s*/g,'/')">Gọn ký hiệu</button>
-      <span>{{left===right?'Giống nhau':'Khác nhau'}}</span>
-      <button :disabled="!left.trim()||snippets.includes(left)" @click="snippets=[...snippets,left]">Lưu đoạn trái trên máy</button>
+      <button
+        @click="
+          right = clean(left).split(' ').pop() || '';
+          left = clean(left).split(' ').slice(0, -1).join(' ');
+        "
+      >
+        Tách tên cuối
+      </button>
+      <button @click="transform(() => clean(left + ' ' + right))">
+        Ghép vào trường
+      </button>
+      <button @click="row.number = clean(row.number).replace(/\s*\/\s*/g, '/')">
+        Gọn ký hiệu
+      </button>
+      <span>{{ left === right ? 'Giống nhau' : 'Khác nhau' }}</span>
+      <button
+        :disabled="!left.trim() || snippets.includes(left)"
+        @click="snippets = [...snippets, left]"
+      >
+        Lưu đoạn trái trên máy
+      </button>
     </div>
-    <div class="line" v-for="(s,i) in snippets" :key="i"><button @click="transform(()=>s)">{{s}}</button><button @click="snippets.splice(i,1)">Xóa</button></div>
+    <div class="line" v-for="(s, i) in snippets" :key="i">
+      <button @click="transform(() => s)">{{ s }}</button
+      ><button @click="snippets.splice(i, 1)">Xóa</button>
+    </div>
   </details>
   <h4>Tính dải tờ</h4>
   <div class="grid">
@@ -116,7 +139,7 @@ function title(s: string) {
       v-if="last"
       @click="
         starts += '\n' + inc(last);
-        last = ''
+        last = '';
       "
     >
       Tiếp {{ inc(last) }}

@@ -35,10 +35,10 @@ public sealed class EntryController(IDbContextFactory<StpDbContext> factory, Tea
         await using var db = await factory.CreateDbContextAsync(ct);
         if (!await db.StpUsers.AnyAsync(u => u.Id == user.Id && u.IsActive && u.Role == "admin", ct))
             return StatusCode(403);
-        var original = TemplateRules.Defaults.FirstOrDefault(t => t.Id == input.Id);
+
         var current = await db.Set<EntryVersion>().Where(v => v.TemplateId == input.Id)
             .OrderByDescending(v => v.Version).FirstOrDefaultAsync(ct);
-        var prior = current == null ? original : JsonSerializer.Deserialize<EntryTemplate>(current.Definition, TemplateRules.Json);
+        var prior = current == null ? null : JsonSerializer.Deserialize<EntryTemplate>(current.Definition, TemplateRules.Json);
         if (input.Version != (prior?.Version ?? 0) || prior != null && prior.Code != input.Code)
             return Conflict();
         var next = input with { Version = input.Version + 1 };

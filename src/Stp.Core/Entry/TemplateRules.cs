@@ -13,14 +13,6 @@ public record EntryTemplate(string Id, string Code, string Name, string Variant,
 public static class TemplateRules
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    public static readonly EntryTemplate[] Defaults = Load();
-
-    private static EntryTemplate[] Load()
-    {
-        using var stream = typeof(TemplateRules).Assembly.GetManifestResourceStream("Entry.templates.json")!;
-        return JsonSerializer.Deserialize<EntryTemplate[]>(stream, Json)!;
-    }
-
     public static bool Valid(EntryTemplate t)
     {
         if (!Regex.IsMatch(t.Id ?? "", @"^[\w-]{1,64}$") || !Regex.IsMatch(t.Code ?? "", @"^[\w-]{1,32}$")

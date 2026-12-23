@@ -58,3 +58,6 @@ __pycache__/
 *.pyc
 *.pyo
 *.pyd
+
+/.private/
+**/STP_Mau_trich_yeu*.json

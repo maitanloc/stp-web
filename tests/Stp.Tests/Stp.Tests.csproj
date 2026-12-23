@@ -25,4 +25,7 @@
     <ProjectReference Include="..\..\src\Stp.Api\Stp.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../src/Stp.Web/tests/legacy-templates.json" LogicalName="Entry.legacy.json" />
+  </ItemGroup>
 </Project>

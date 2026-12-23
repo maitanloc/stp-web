@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { request } from '../api/client'
-import { blank, render } from './engine'
-import type { Template } from './engine'
-import defaults from './templates.json'
-const props = defineProps<{ t: Template }>()
-const emit = defineEmits<{ saved: [Template] }>()
-const clone = (x: Template): Template => JSON.parse(JSON.stringify(x))
+import { ref, computed } from 'vue';
+import { request } from '../api/client';
+import { blank, render } from './engine';
+import type { Template } from './engine';
+
+const props = defineProps<{ t: Template }>();
+const emit = defineEmits<{ saved: [Template] }>();
+const clone = (x: Template): Template => JSON.parse(JSON.stringify(x));
 const draft = ref(clone(props.t)),
   message = ref(''),
   versions = ref<Template[]>([]),
-  paste = ref('')
+  paste = ref('');
 const sample = computed(
   () =>
     render(draft.value, {
@@ -22,12 +22,25 @@ const sample = computed(
         ]),
       ),
     }).summary,
-)
+);
 function duplicate() {
-  draft.value.id = crypto.randomUUID()
-  draft.value.version = 0
-  draft.value.variant += ' (bản sao)'
-  versions.value = []
+  draft.value.id = crypto.randomUUID();
+  draft.value.version = 0;
+  draft.value.variant += ' (bản sao)';
+  versions.value = [];
+}
+if (draft.value.meta || !draft.value.id) {
+  const m = draft.value.meta;
+  if (m) {
+    draft.value.body = draft.value.body.replaceAll('{{year}}', m.year);
+    draft.value.from = draft.value.to = +m.year;
+    draft.value.prefix = draft.value.prefix
+      .replace(/^\s*\(/, '')
+      .replace(/:\s*$/, '');
+    draft.value.papers = draft.value.papers.filter((s) => !s.includes('{{'));
+    delete draft.value.meta;
+  }
+  duplicate();
 }
 async function save() {
   try {
@@ -37,64 +50,60 @@ async function save() {
         method: 'POST',
         body: draft.value,
       }),
-    )
+    );
   } catch {
     message.value =
-      'Không lưu được. Kiểm tra biến, quyền, năm và phiên bản mới nhất.'
+      'Không lưu được. Kiểm tra biến, quyền, năm và phiên bản mới nhất.';
   }
 }
 async function list() {
-  const original = defaults.find((x) => x.id === draft.value.id)
   try {
     versions.value = [
       ...(await request<Template[]>(
         '/api/entry/templates?id=' + encodeURIComponent(draft.value.id),
       )),
-      ...(original ? [original] : []),
-    ]
+    ];
   } catch {
-    message.value = 'Chưa tải được phiên bản'
+    message.value = 'Chưa tải được phiên bản';
   }
 }
 function add() {
-  const slot = Math.max(0, ...draft.value.fields.map((f) => f.slot)) + 1
+  const slot = Math.max(0, ...draft.value.fields.map((f) => f.slot)) + 1;
   draft.value.fields.push({
     key: 'field' + slot,
     slot,
     label: 'Trường ' + slot,
     required: false,
-  })
+  });
 }
 function importRow() {
-  const [name, code, ...rest] = paste.value.trim().split('\t')
+  const [name, code, ...rest] = paste.value.trim().split('\t');
   if (!name || !code || !rest[5]) {
-    message.value = 'Dán một dòng từ E đến AD'
-    return
+    message.value = 'Dán một dòng từ E đến AD';
+    return;
   }
-  const base = defaults.find((x) => x.code === code)
+  const base = props.t.code === code ? props.t : undefined;
   draft.value = {
-    ...clone(base || defaults[0]!),
+    ...clone(props.t),
     name,
     code,
     body: rest[5],
     source: 'Nhập từ E–AD',
     papers: rest.slice(6).filter(Boolean),
-    fields: rest
-      .slice(0, 5)
-      .flatMap((label, i) =>
-        label
-          ? [
-              base?.fields.find((f) => f.slot === i + 1) || {
-                slot: i + 1,
-                key: 'field' + (i + 1),
-                label,
-                required: true,
-              },
-            ]
-          : [],
-      ),
-  }
-  duplicate()
+    fields: rest.slice(0, 5).flatMap((label, i) =>
+      label
+        ? [
+            base?.fields.find((f) => f.slot === i + 1) || {
+              slot: i + 1,
+              key: 'field' + (i + 1),
+              label,
+              required: true,
+            },
+          ]
+        : [],
+    ),
+  };
+  duplicate();
 }
 </script>
 <template>

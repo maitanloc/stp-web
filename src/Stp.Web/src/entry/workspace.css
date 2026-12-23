@@ -1,5 +1,7 @@
-@media(min-width:1000px){
-  .page:has(.entry-anchor) { padding-right: 70px !important; }
+@media (min-width: 1000px) {
+  .page:has(.entry-anchor) {
+    padding-right: 70px !important;
+  }
 }
 .page:has(.entry-anchor) {
   padding: 14px 20px 0;
@@ -361,4 +363,32 @@ body:has(.se.detached) {
   .se strong {
     font-size: 13px;
   }
+}
+
+@container (min-width: 850px) and (max-width: 970px) {
+  .se footer button {padding: 6px;}
+  .se footer kbd {display:none}
+}
+.se .filters select {
+  max-width: 28%;
+}
+.se .filters input {
+  max-width: 200px;
+}
+.se:not(.compact) header select:nth-child(3) {
+  max-width: 20%;
+}
+.se.detached .filters select {
+  font-size: 11px;
+  padding: 4px;
+  max-width: 29%;
+  flex: 1;
+}
+.se.detached .filters input {
+  font-size: 11px;
+  min-width: 52px;
+  padding: 4px;
+}
+.se.detached .filters {
+  flex-wrap: nowrap;
 }
