@@ -20,7 +20,7 @@ Tính năng này mặc định không có đích. Không có thông tin triển 
 
 1. Dùng [Apps Script Web App](https://developers.google.com/apps-script/guides/web) riêng với [Code.gs](../../integrations/sheets/Code.gs). Kiểm tra quyền truy cập và phạm vi tài khoản chạy script. API gửi POST máy chủ đến máy chủ và không mang cookie đăng nhập Google của trình duyệt. Chỉ triển khai khi chính sách của đơn vị cho phép mô hình này.
 2. Trong Script Properties đặt STP_SECRET là khóa ngẫu nhiên riêng tối thiểu 32 ký tự. STP_TARGETS là JSON ánh xạ năm/gid sang đúng file, tên tab, mã loại và khoảng dòng cho phép. Ví dụ giả dưới đây chỉ mô tả cấu trúc.
-   
+
 ```json
 {"2002/123":{"fileId":"FILE_THU","name":"Tab thử","codes":["KS"],"headerRow":4,"header":"Tên loại và trích yếu nội dung văn bản","first":5,"last":15}}
 ```
@@ -33,4 +33,4 @@ Tính năng này mặc định không có đích. Không có thông tin triển 
 
 Chạy `node --test tests/*.test.mjs` trong src/Stp.Web với Node 24. Đặt STP_CATALOG đến đường dẫn riêng nếu không dùng vị trí mặc định. Hai ca kiểm tra cần bản riêng sẽ bị bỏ qua nếu thiếu tệp. Browser test cần file riêng, dùng Chromium với API, clipboard và xác nhận ghi giả lập. Chạy bài trình duyệt như README, có thể chỉ định STP_CHROME.
 
-Đã chạy trên tệp đính kèm với đủ 40 năm, 21 mã loại khai báo, 12 mã có dữ liệu quan sát, 676 mẫu quan sát và 21 khung, 35 định dạng, 486 nhãn. Duyệt 4.668 liên kết sheet và mẫu/định dạng không có cặp bị bỏ sót. Tổng 38.791 dòng khớp chỉ số nguồn. Đây là kiểm tra cấu trúc và sinh câu với dữ liệu giả. Chưa nghiệm thu từng câu với hồ sơ giấy. 158 test .NET có lọc đạt, 22 test Node đạt. Apps Script được chạy trong môi trường mô phỏng Range. Chưa có endpoint và cấu hình đích để kiểm thử Google thật.
+Đã chạy trên tệp đính kèm với đủ 40 năm, 21 mã loại khai báo, 12 mã có dữ liệu quan sát, 676 mẫu quan sát và 21 khung, 35 định dạng, 486 nhãn. Duyệt 4.668 liên kết sheet và mẫu/định dạng không có cặp bị bỏ sót. Tổng 38.791 dòng khớp chỉ số nguồn. Đây là kiểm tra cấu trúc và sinh câu với dữ liệu giả. Chưa nghiệm thu từng câu với hồ sơ giấy. 158 test .NET có lọc đạt, 22 test Node đạt. Lần đo Chromium gần nhất dựng 1.000 dòng trong 60,7 ms tới khung hình thứ hai, xác nhận và chép trong 185 ms gồm thao tác Playwright, không tính thời gian dán. Apps Script được chạy trong môi trường mô phỏng Range. Chưa có endpoint và cấu hình đích để kiểm thử Google thật.
