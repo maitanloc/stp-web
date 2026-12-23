@@ -1032,5 +1032,101 @@
     "from": 2025,
     "to": 2025,
     "author": "Ủy Ban Nhân Dân Tỉnh Đồng Nai"
+  },
+  {
+    "id": "QT-2024-26",
+    "code": "QT",
+    "name": "Quốc tịch",
+    "variant": "Trở lại",
+    "source": "QT 23378",
+    "version": 1,
+    "body": "Về việc xin trở lại quốc tịch Việt Nam của {{title}} {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "title",
+        "slot": 3,
+        "label": "Ông/bà",
+        "required": true,
+        "options": [
+          "ông",
+          "bà"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin cấp giấy chứng nhận có quốc tịch Việt Nam",
+      "đơn xin thôi quốc tịch",
+      "đơn xin nhập quốc tịch",
+      "giấy khai sinh",
+      "hộ chiếu",
+      "bản khai lý lịch",
+      "CMND",
+      "hộ khẩu",
+      "phiếu lý lịch tư pháp",
+      "giấy ủy quyền",
+      "đơn xin xác nhận thường trú",
+      "thông báo",
+      "phiếu giải quyết văn bản đến",
+      "công văn"
+    ],
+    "prefix": "hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2024,
+    "to": 2024,
+    "author": "Sở Tư pháp tỉnh Đồng Nai"
+  },
+  {
+    "id": "QT-2024-27",
+    "code": "QT",
+    "name": "Quốc tịch",
+    "variant": "Quyết định cho thôi",
+    "source": "Thôi QT 20634",
+    "version": 1,
+    "body": "Quyết định cho thôi quốc tịch Việt Nam của {{title}} {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "title",
+        "slot": 3,
+        "label": "Ông/bà",
+        "required": true,
+        "options": [
+          "ông",
+          "bà"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin cấp giấy chứng nhận có quốc tịch Việt Nam",
+      "đơn xin thôi quốc tịch",
+      "đơn xin nhập quốc tịch",
+      "giấy khai sinh",
+      "hộ chiếu",
+      "bản khai lý lịch",
+      "CMND",
+      "hộ khẩu",
+      "phiếu lý lịch tư pháp",
+      "giấy ủy quyền",
+      "đơn xin xác nhận thường trú",
+      "thông báo",
+      "phiếu giải quyết văn bản đến",
+      "công văn"
+    ],
+    "prefix": "hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2024,
+    "to": 2024,
+    "author": "Sở Tư pháp"
   }
 ]

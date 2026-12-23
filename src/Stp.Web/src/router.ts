@@ -15,6 +15,8 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: AppShell,
     children: [
+      { path: 'bien-muc-nhanh', name: 'smart-entry', component: () => import('./entry/Workspace.vue'),
+        meta: { title: 'Biên mục siêu tốc', subtitle: 'STP Smart Entry' } },
       {
         path: '',
         name: 'dashboard',
