@@ -1,4 +1,6 @@
-# Mẫu trích yếu Smart Entry
+# Đối chiếu ban đầu của Smart Entry
+
+Bảng dưới lưu kết quả khảo sát trước khi có JSON. Nguồn chính hiện tại là [catalog riêng 1986–2025](../smart-entry/catalog.md). Không tự dùng mẫu cơ sở thay cho năm thiếu.
 
 Đọc ngày 23/12/2026, chỉ đọc. Không lưu ID file năm, tên thật, bản chụp ô hay thông tin tài khoản. Nguồn chính là bảng tổng hợp do chủ dự án cung cấp.
 
