@@ -32,6 +32,7 @@ builder.Services.AddSingleton<Stp.Core.AutoTick.IAutoTickEventPublisher, Stp.Api
 // F1: realtime presence/hành động nhóm — poll REST vẫn chạy song song dự phòng.
 builder.Services.AddSignalR();
 builder.Services.AddHttpClient();
+builder.Services.AddSingleton<EntryCatalog>();
 
 var developerAuthOptions = builder.Configuration
     .GetSection(DeveloperAuthOptions.SectionName)

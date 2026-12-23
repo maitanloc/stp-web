@@ -504,6 +504,56 @@ namespace Stp.Infrastructure.Persistence.Migrations
                     b.ToTable("DossierComments", (string)null);
                 });
 
+            modelBuilder.Entity("Stp.Core.Domain.EntryData", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("SavedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("UserId", "Kind", "ItemId");
+
+                    b.HasIndex("UserId", "Kind", "SavedUtc");
+
+                    b.ToTable("EntryData");
+                });
+
+            modelBuilder.Entity("Stp.Core.Domain.EntryVersion", b =>
+                {
+                    b.Property<string>("TemplateId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EditorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("TemplateId", "Version");
+
+                    b.ToTable("EntryVersion");
+                });
+
             modelBuilder.Entity("Stp.Core.Domain.JobLog", b =>
                 {
                     b.Property<Guid>("Id")

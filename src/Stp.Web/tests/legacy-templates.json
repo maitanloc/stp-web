@@ -1,0 +1,1132 @@
+[
+  {
+    "id": "ĐKKH",
+    "code": "ĐKKH",
+    "name": "Đăng ký kết hôn",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E2:AD2",
+    "version": 1,
+    "body": "Về việc đăng ký kết hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "tờ khai đăng ký kết hôn",
+      "giấy xác nhận tình trạng hôn nhân",
+      "giấy khai sinh",
+      "CMND",
+      "hộ khẩu",
+      "hộ chiếu",
+      "thị thực",
+      "bộ công hàm",
+      "phiếu đề xuất",
+      "tờ trình",
+      "bản tuyên thệ",
+      "lý lịch cá nhân",
+      "đơn xin xác nhận thường trú",
+      "thông báo"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "GCKH",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E3:AD3",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "GCLH",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E4:AD4",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú ly hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "KS",
+    "code": "KS",
+    "name": "Khai sinh",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E5:AD5",
+    "version": 1,
+    "body": "Về việc đăng ký khai sinh của ông/bà {{fullName}}, sinh ngày {{birthDate}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "birthDate",
+        "slot": 4,
+        "label": "Ngày sinh",
+        "required": true
+      }
+    ],
+    "papers": [
+      "tờ khai đăng ký khai sinh",
+      "giấy chứng sinh",
+      "giấy xác nhận sinh",
+      "CMND",
+      "hộ chiếu",
+      "hộ khẩu",
+      "giấy chứng nhận kết hôn",
+      "bản thỏa thuận quốc tịch cho con",
+      "bản tường trình đăng ký khai sinh trễ hạn",
+      "bản tường trình và cam kết",
+      "giấy miễn thị thực",
+      "thị thực",
+      "phiếu đề xuất",
+      "biên nhận",
+      "biên lai thu phí, lệ phí"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "KT",
+    "code": "KT",
+    "name": "Khai tử",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E6:AD6",
+    "version": 1,
+    "body": "Về việc đăng ký khai tử của {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      }
+    ],
+    "papers": [
+      "tờ khai đăng ký khai tử",
+      "giấy báo tử",
+      "CMND",
+      "sổ hộ khẩu",
+      "hộ chiếu",
+      "biên nhận",
+      "giấy chứng nhận tử vong",
+      "giấy ra viện",
+      "tờ trình"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "QT",
+    "code": "QT",
+    "name": "Quốc tịch",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E7:AD7",
+    "version": 1,
+    "body": "Về việc {{form}} quốc tịch Việt Nam của ông/bà {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "form",
+        "slot": 3,
+        "label": "Hình thức",
+        "required": true,
+        "options": [
+          "xác nhận có",
+          "cho thôi",
+          "cho nhập"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin cấp giấy chứng nhận có quốc tịch Việt Nam",
+      "đơn xin thôi quốc tịch",
+      "đơn xin nhập quốc tịch",
+      "giấy khai sinh",
+      "hộ chiếu",
+      "bản khai lý lịch",
+      "CMND",
+      "hộ khẩu",
+      "phiếu lý lịch tư pháp",
+      "giấy ủy quyền",
+      "đơn xin xác nhận thường trú",
+      "thông báo",
+      "phiếu giải quyết văn bản đến",
+      "công văn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "CN",
+    "code": "CN",
+    "name": "Con nuôi",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E8:AD8",
+    "version": 1,
+    "body": "Quyết định về việc cho nhận con nuôi của {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ tên con nuôi",
+        "required": true
+      }
+    ],
+    "papers": [
+      "giấy khai sinh",
+      "CMND",
+      "thị thực",
+      "hộ chiếu",
+      "bộ công hàm",
+      "giấy khám sức khỏe",
+      "đơn đề nghị giải quyết",
+      "biên bản giao nhận con nuôi",
+      "giấy mời",
+      "phiếu đề xuất",
+      "phiếu trình",
+      "công văn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "CNGT",
+    "code": "CNGT",
+    "name": "Con ngoài giá thú",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E9:AD9",
+    "version": 1,
+    "body": "Quyết định công nhận việc {{applicantName}} là {{relation}} của {{childName}}",
+    "fields": [
+      {
+        "key": "applicantName",
+        "slot": 1,
+        "label": "Người nhận con",
+        "required": true
+      },
+      {
+        "key": "childName",
+        "slot": 2,
+        "label": "Họ tên con",
+        "required": true
+      },
+      {
+        "key": "relation",
+        "slot": 3,
+        "label": "Cha hay mẹ",
+        "required": true,
+        "options": [
+          "cha",
+          "mẹ"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin nhận con ngoài giá thú",
+      "giấy khai sinh",
+      "tờ trình",
+      "CMND",
+      "sổ hộ khẩu",
+      "hộ chiếu"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "CC",
+    "code": "CC",
+    "name": "Cải chính hộ tịch",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E10:AD10",
+    "version": 1,
+    "body": "Quyết định về việc chấp thuận cho công dân {{applicantName}} được {{correctionType}}{{childNames}}",
+    "fields": [
+      {
+        "key": "applicantName",
+        "slot": 1,
+        "label": "Họ tên công dân",
+        "required": true
+      },
+      {
+        "key": "childNames",
+        "slot": 2,
+        "label": "Họ tên con",
+        "required": false
+      },
+      {
+        "key": "correctionType",
+        "slot": 3,
+        "label": "Nội dung cải chính",
+        "required": true,
+        "options": [
+          "thay đổi hộ tịch",
+          "cải chính hộ tịch",
+          "thay đổi, cải chính hộ tịch",
+          "bổ sung hộ tịch",
+          "xác định lại dân tộc",
+          "thay đổi họ tên",
+          "cải chính ngày tháng năm sinh",
+          "cải chính thông tin cha mẹ",
+          "khác"
+        ]
+      },
+      {
+        "key": "other",
+        "slot": 4,
+        "label": "Nội dung khác",
+        "required": false
+      }
+    ],
+    "papers": [
+      "Giấy chứng nhận thường trú",
+      "Giấy khai sinh",
+      "Hộ khẩu",
+      "CMND",
+      "Đơn xin thay đổi, cải chính hộ tịch",
+      "Giấy chứng nhận kết hôn",
+      "Biên bản xác minh",
+      "Bản tường trình",
+      "Giấy cam kết",
+      "Đơn xin xác nhận",
+      "Học bạ",
+      "Bằng tốt nghiệp",
+      "Hộ chiếu",
+      "Tờ trình"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", "
+  },
+  {
+    "id": "TLHT",
+    "code": "TLHT",
+    "name": "Trích lục hộ tịch",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E11:AD11",
+    "version": 1,
+    "body": "Về việc xin trích lục {{extract}} của ông/bà {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "extract",
+        "slot": 3,
+        "label": "Loại trích lục",
+        "required": true,
+        "options": [
+          "khai sinh",
+          "khai tử",
+          "kết hôn",
+          "nhận cha, mẹ, con"
+        ]
+      }
+    ],
+    "papers": [
+      "hộ khẩu",
+      "CMND",
+      "đơn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "XNTTHN",
+    "code": "XNTTHN",
+    "name": "Xác nhận tình trạng hôn nhân",
+    "variant": "Cơ sở",
+    "source": "Cấu hình E12:AD12",
+    "version": 1,
+    "body": "Về việc cấp Giấy xác nhận tình trạng hôn nhân của {{title}} {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "title",
+        "slot": 3,
+        "label": "Ông/bà",
+        "required": true,
+        "options": [
+          "ông",
+          "bà"
+        ]
+      }
+    ],
+    "papers": [
+      "công văn",
+      "biên bản làm việc",
+      "phiếu giải quyết văn bản đến",
+      "giấy khai xác nhận tình trạng hôn nhân",
+      "hộ khẩu",
+      "CMND",
+      "thị thực visa",
+      "khai sinh",
+      "giấy quyết định"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; "
+  },
+  {
+    "id": "ĐKKH-1990-11",
+    "code": "ĐKKH",
+    "name": "Đăng ký kết hôn",
+    "variant": "Công thức hộp 88",
+    "source": "D4",
+    "version": 1,
+    "body": "Về việc đăng ký kết hôn của Bà {{wifeName}} và Ông {{husbandName}}.",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "tờ khai đăng ký kết hôn",
+      "giấy xác nhận tình trạng hôn nhân",
+      "giấy khai sinh",
+      "CMND",
+      "hộ khẩu",
+      "hộ chiếu",
+      "thị thực",
+      "bộ công hàm",
+      "phiếu đề xuất",
+      "tờ trình",
+      "bản tuyên thệ",
+      "lý lịch cá nhân",
+      "đơn xin xác nhận thường trú",
+      "thông báo"
+    ],
+    "prefix": "",
+    "separator": ", ",
+    "from": 1990,
+    "to": 1990
+  },
+  {
+    "id": "ĐKKH-2002-12",
+    "code": "ĐKKH",
+    "name": "Đăng ký kết hôn",
+    "variant": "Công thức hộp 739",
+    "source": "D4",
+    "version": 1,
+    "body": "Về việc đăng ký kết hôn của Bà {{wifeName}} và Ông {{husbandName}}.",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "tờ khai đăng ký kết hôn",
+      "giấy xác nhận tình trạng hôn nhân",
+      "giấy khai sinh",
+      "CMND",
+      "hộ khẩu",
+      "hộ chiếu",
+      "thị thực",
+      "bộ công hàm",
+      "phiếu đề xuất",
+      "tờ trình",
+      "bản tuyên thệ",
+      "lý lịch cá nhân",
+      "đơn xin xác nhận thường trú",
+      "thông báo"
+    ],
+    "prefix": "",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "GCKH-2010-13",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Xác nhận",
+    "source": "GCKH 17384",
+    "version": 1,
+    "body": "Về việc đăng ký ghi chú kết hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": "; ",
+    "from": 2010,
+    "to": 2010,
+    "author": "UBND Tỉnh Đồng Nai"
+  },
+  {
+    "id": "GCKH-2012-14",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Có giấy tờ (dấu phẩy)",
+    "source": "Hộp 1901",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2012,
+    "to": 2012
+  },
+  {
+    "id": "GCKH-2013-15",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Có giấy tờ (dấu phẩy)",
+    "source": "Hộp 1958",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2013,
+    "to": 2013
+  },
+  {
+    "id": "GCKH-2014-16",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Có giấy tờ (dấu phẩy)",
+    "source": "Hộp 2013",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2014,
+    "to": 2014
+  },
+  {
+    "id": "GCKH-2015-17",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Có giấy tờ (dấu phẩy)",
+    "source": "Hộp 2076",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2015,
+    "to": 2015
+  },
+  {
+    "id": "GCKH-2016-18",
+    "code": "GCKH",
+    "name": "Ghi chú kết hôn",
+    "variant": "Có giấy tờ (dấu phẩy)",
+    "source": "Hộp 2088",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú kết hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "CMND",
+      "hộ khẩu",
+      "khai sinh",
+      "hộ chiếu",
+      "tờ khai",
+      "thông báo"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2016,
+    "to": 2016
+  },
+  {
+    "id": "GCLH-2002-19",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Ghi chú",
+    "source": "860B / 8923",
+    "version": 1,
+    "body": "V/v đăng ký ghi chú ly hôn có thẩm quyền nước ngoài của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn"
+    ],
+    "prefix": "kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "GCLH-2002-20",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Thông báo",
+    "source": "860B / 8924–8925",
+    "version": 1,
+    "body": "Công văn thông báo kết quả giải quyết yêu cầu ghi chú ly hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn",
+      "giấy ủy quyền",
+      "bản án ly hôn",
+      "giấy chứng nhận kết hôn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "GCLH-2002-21",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Chuyển Bộ Tư pháp",
+    "source": "860B / 8924–8925",
+    "version": 1,
+    "body": "Công văn chuyển Bộ Tư pháp hồ sơ xin ghi chú ly hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn",
+      "giấy ủy quyền",
+      "bản án ly hôn",
+      "giấy chứng nhận kết hôn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "GCLH-2002-22",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Bản án",
+    "source": "860B / 8923",
+    "version": 1,
+    "body": "Công văn chuyển Bộ Tư pháp hồ sơ xin ghi chú bản án ly hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn",
+      "giấy ủy quyền",
+      "bản án ly hôn",
+      "giấy chứng nhận kết hôn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "GCLH-2002-23",
+    "code": "GCLH",
+    "name": "Ghi chú ly hôn",
+    "variant": "Quyết định",
+    "source": "Đề xuất, cần kiểm tra",
+    "version": 1,
+    "body": "Công văn chuyển Bộ Tư pháp hồ sơ xin ghi chú quyết định ly hôn của bà {{wifeName}} và ông {{husbandName}}",
+    "fields": [
+      {
+        "key": "wifeName",
+        "slot": 1,
+        "label": "Họ tên bà",
+        "required": true
+      },
+      {
+        "key": "husbandName",
+        "slot": 2,
+        "label": "Họ tên ông",
+        "required": true
+      }
+    ],
+    "papers": [
+      "bản tuyên thệ",
+      "bản sao giấy tờ ly hôn đã có hiệu lực pháp luật",
+      "bản sao hộ khẩu hoặc giấy tờ chứng minh thẩm quyền",
+      "thông báo ghi chú ly hôn",
+      "hộ chiếu (passport)",
+      "công văn xin ý kiến Bộ Tư pháp",
+      "công văn trả lời của Bộ Tư pháp",
+      "tờ khai ghi chú ly hôn",
+      "giấy xác nhận ghi chú ly hôn",
+      "giấy ủy quyền",
+      "bản án ly hôn",
+      "giấy chứng nhận kết hôn"
+    ],
+    "prefix": "Hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "CC-2002-24",
+    "code": "CC",
+    "name": "Cải chính hộ tịch",
+    "variant": "Điều chỉnh từ … thành …",
+    "source": "CC 8406 / D6",
+    "version": 1,
+    "body": "Quyết định về việc chấp thuận cho công dân {{applicantName}} được điều chỉnh {{subject}} từ {{before}} thành {{after}}",
+    "fields": [
+      {
+        "key": "applicantName",
+        "label": "Họ tên công dân",
+        "slot": 1,
+        "required": true
+      },
+      {
+        "key": "subject",
+        "label": "Mục cải chính",
+        "slot": 2,
+        "required": true
+      },
+      {
+        "key": "before",
+        "label": "Thông tin cũ",
+        "slot": 3,
+        "required": true
+      },
+      {
+        "key": "after",
+        "label": "Thông tin mới",
+        "slot": 4,
+        "required": true
+      }
+    ],
+    "papers": [
+      "Giấy chứng nhận thường trú",
+      "Giấy khai sinh",
+      "Hộ khẩu",
+      "CMND",
+      "Đơn xin thay đổi, cải chính hộ tịch",
+      "Giấy chứng nhận kết hôn",
+      "Biên bản xác minh",
+      "Bản tường trình",
+      "Giấy cam kết",
+      "Đơn xin xác nhận",
+      "Học bạ",
+      "Bằng tốt nghiệp",
+      "Hộ chiếu",
+      "Tờ trình"
+    ],
+    "prefix": "Kèm theo",
+    "separator": ", ",
+    "from": 2002,
+    "to": 2002
+  },
+  {
+    "id": "CN-2025-25",
+    "code": "CN",
+    "name": "Con nuôi",
+    "variant": "Quyết định UBND",
+    "source": "CN 23380",
+    "version": 1,
+    "body": "Quyết định về việc cho nhận con nuôi của {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ tên con nuôi",
+        "required": true
+      }
+    ],
+    "papers": [
+      "giấy khai sinh",
+      "CMND",
+      "thị thực",
+      "hộ chiếu",
+      "bộ công hàm",
+      "giấy khám sức khỏe",
+      "đơn đề nghị giải quyết",
+      "biên bản giao nhận con nuôi",
+      "giấy mời",
+      "phiếu đề xuất",
+      "phiếu trình",
+      "công văn"
+    ],
+    "prefix": "kèm theo",
+    "separator": ", ",
+    "from": 2025,
+    "to": 2025,
+    "author": "Ủy Ban Nhân Dân Tỉnh Đồng Nai"
+  },
+  {
+    "id": "QT-2024-26",
+    "code": "QT",
+    "name": "Quốc tịch",
+    "variant": "Trở lại",
+    "source": "QT 23378",
+    "version": 1,
+    "body": "Về việc xin trở lại quốc tịch Việt Nam của {{title}} {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "title",
+        "slot": 3,
+        "label": "Ông/bà",
+        "required": true,
+        "options": [
+          "ông",
+          "bà"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin cấp giấy chứng nhận có quốc tịch Việt Nam",
+      "đơn xin thôi quốc tịch",
+      "đơn xin nhập quốc tịch",
+      "giấy khai sinh",
+      "hộ chiếu",
+      "bản khai lý lịch",
+      "CMND",
+      "hộ khẩu",
+      "phiếu lý lịch tư pháp",
+      "giấy ủy quyền",
+      "đơn xin xác nhận thường trú",
+      "thông báo",
+      "phiếu giải quyết văn bản đến",
+      "công văn"
+    ],
+    "prefix": "hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2024,
+    "to": 2024,
+    "author": "Sở Tư pháp tỉnh Đồng Nai"
+  },
+  {
+    "id": "QT-2024-27",
+    "code": "QT",
+    "name": "Quốc tịch",
+    "variant": "Quyết định cho thôi",
+    "source": "Thôi QT 20634",
+    "version": 1,
+    "body": "Quyết định cho thôi quốc tịch Việt Nam của {{title}} {{fullName}}",
+    "fields": [
+      {
+        "key": "fullName",
+        "slot": 1,
+        "label": "Họ và tên",
+        "required": true
+      },
+      {
+        "key": "title",
+        "slot": 3,
+        "label": "Ông/bà",
+        "required": true,
+        "options": [
+          "ông",
+          "bà"
+        ]
+      }
+    ],
+    "papers": [
+      "đơn xin cấp giấy chứng nhận có quốc tịch Việt Nam",
+      "đơn xin thôi quốc tịch",
+      "đơn xin nhập quốc tịch",
+      "giấy khai sinh",
+      "hộ chiếu",
+      "bản khai lý lịch",
+      "CMND",
+      "hộ khẩu",
+      "phiếu lý lịch tư pháp",
+      "giấy ủy quyền",
+      "đơn xin xác nhận thường trú",
+      "thông báo",
+      "phiếu giải quyết văn bản đến",
+      "công văn"
+    ],
+    "prefix": "hồ sơ kèm theo",
+    "separator": ", ",
+    "from": 2024,
+    "to": 2024,
+    "author": "Sở Tư pháp"
+  }
+]
