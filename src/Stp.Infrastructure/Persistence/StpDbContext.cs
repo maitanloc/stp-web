@@ -55,6 +55,12 @@ public sealed class StpDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<EntryData>(b =>
+        {
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.HasKey(x => new { x.UserId, x.Kind, x.ItemId });
+            b.HasIndex(x => new { x.UserId, x.Kind, x.SavedUtc });
+        });
         modelBuilder.Entity<EntryVersion>(b =>
         {
             b.Property(x => x.TemplateId).HasMaxLength(64);
