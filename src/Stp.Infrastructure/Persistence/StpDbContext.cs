@@ -55,6 +55,11 @@ public sealed class StpDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<EntryVersion>(b =>
+        {
+            b.Property(x => x.TemplateId).HasMaxLength(64);
+            b.HasKey(x => new { x.TemplateId, x.Version });
+        });
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(StpDbContext).Assembly);
     }
 }

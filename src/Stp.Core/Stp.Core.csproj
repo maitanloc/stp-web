@@ -10,4 +10,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../Stp.Web/src/entry/templates.json" LogicalName="Entry.templates.json" />
+  </ItemGroup>
 </Project>

@@ -504,6 +504,30 @@ namespace Stp.Infrastructure.Persistence.Migrations
                     b.ToTable("DossierComments", (string)null);
                 });
 
+            modelBuilder.Entity("Stp.Core.Domain.EntryVersion", b =>
+                {
+                    b.Property<string>("TemplateId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EditorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("TemplateId", "Version");
+
+                    b.ToTable("EntryVersion");
+                });
+
             modelBuilder.Entity("Stp.Core.Domain.JobLog", b =>
                 {
                     b.Property<Guid>("Id")
